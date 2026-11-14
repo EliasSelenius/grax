@@ -49,37 +49,14 @@ struct Material_PBR {
     float32 roughness;
 }
 
-struct DeferredRenderer {
-    Framebuffer fbo_geometry;
-    Framebuffer fbo_hdr;
-
-    uint32 w, h;
-
-    Camera camera;
-
-    UBO* ubo_model;
-    UBO* ubo_camera;
-
-    vec3 sun_dir, sun_radiance;
-    float32 sun_ambient_factor;
-
-    DrawBuffers db_inverted_box; // for skybox for example
+struct DirLight {
+    vec3 dir, radiance;
+    float ambient_factor;
 }
 
-DeferredRenderer deferred_renderer_init() {
-    DeferredRenderer dr = {};
-
-    //                          pos/metallic  normal/roughness  albedo
-    TextureFormat[] g_attachments   = { .rgba16f, .rgba32f, .rgb8 };
-    TextureFormat[] hdr_attachments = { .rgb16f };
-
-    uint32 w = app.window_width;
-    uint32 h = app.window_height;
-    dr.fbo_geometry = create_framebuffer(w, h, g_attachments, true);
-    dr.fbo_hdr      = create_framebuffer(w, h, hdr_attachments, true);
-
-    dr.ubo_model  = get_ubo("Instances");
-    dr.ubo_camera = get_ubo("Camera");
+DrawBuffers db_inverted_box() {
+    static DrawBuffers db_invbox = {};
+    if db_invbox.vao  return db_invbox;
 
     uint32[] inv_box_indices = {
         0, 1, 2, 2, 1, 3,
@@ -94,14 +71,12 @@ DeferredRenderer deferred_renderer_init() {
                                { -1, -1,  1 }, { 1, -1,  1 },
                                { -1,  1,  1 }, { 1,  1,  1 }};
 
-    dr.db_inverted_box = create_draw_buffers({.vec3} as Vertex_Attrib_Type[]);
-    update_indices(*dr.db_inverted_box, inv_box_indices);
-    update_vertices(*dr.db_inverted_box, inv_box_vertices.length * sizeof vec3, inv_box_vertices.data);
-
-
-    glDepthFunc(GL_LEQUAL); // required for skybox
-    return dr;
+    db_invbox = create_draw_buffers({.vec3} as Vertex_Attrib_Type[]);
+    update_indices(*db_invbox, inv_box_indices);
+    update_vertices(*db_invbox, inv_box_vertices.length * sizeof vec3, inv_box_vertices.data);
+    return db_invbox;
 }
+
 
 void draw_screen_quad() {
     static GLuint dummy_vao = 0;
@@ -116,84 +91,63 @@ void draw_screen_quad() {
     // combined with there not being any vao, GL decides the best thing to do is throw an error.
 }
 
-void begin_geometry_pass(DeferredRenderer* dr, Camera cam) {
-    uint32 w = app.window_width;
-    uint32 h = app.window_height;
 
-    if w != dr.w or h != dr.h {
-        dr.w = w;
-        dr.h = h;
 
-        resize(*dr.fbo_geometry, w, h);
-        resize(*dr.fbo_hdr, w, h);
+Framebuffer* get_geo_buffer() {
+    static Framebuffer gbuffer = {};
+    if gbuffer.gl_handle == 0 {
+        //                              pos/metallic  normal/roughness  albedo
+        gbuffer = make_fbo("gbuffer", true, { .rgba16f, .rgba32f, .rgb8 } as TextureFormat[]);
+        fbo_use(*gbuffer, fbo_size(null));
+    }
+    return *gbuffer;
+}
 
-        print("[INFO]: Deferred renderer: framebuffer resize.\n");
+Framebuffer* get_hdr_buffer() {
+    static Framebuffer hdr_buffer = {};
+    if hdr_buffer.gl_handle == 0 {
+        hdr_buffer = make_fbo("hdr_buffer", true, TextureFormat.rgb16f);
+        fbo_use(*hdr_buffer, fbo_size(null));
+    }
+    return *hdr_buffer;
+}
+
+
+
+void update_camera_ubo(Camera cam, DirLight sun) {
+    struct UBO_Data {
+        mat4 view;
+        mat4 projection;
+        vec4 sun_dir;
+        vec4 sun_radiance;
     }
 
-    {
-        dr.camera = cam;
-        update_matrices(*dr.camera);
+    UBO_Data data = {};
 
-        struct UBO_Data {
-            mat4 view;
-            mat4 projection;
-            vec4 sun_dir;
-            vec4 sun_radiance;
-        }
+    update_matrices(*cam);
+    data.view         = cam.view;
+    data.projection   = cam.projection;
 
-        UBO_Data data = {};
-        data.view         = dr.camera.view;
-        data.projection   = dr.camera.projection;
-        data.sun_dir      = make_vec(normalize(dr.sun_dir), 0);
-        data.sun_radiance = make_vec(dr.sun_radiance, dr.sun_ambient_factor);
+    data.sun_dir      = make_vec(normalize(sun.dir), 0);
+    data.sun_radiance = make_vec(sun.radiance, sun.ambient_factor);
 
-        update_buffer(dr.ubo_camera.buffer_id, sizeof UBO_Data, *data);
-    }
+    let ubo_camera = get_ubo("Camera");
+    ogl_buffer_init(ubo_camera.buffer_id, sizeof UBO_Data, *data);
+}
 
-    glDepthMask(true);
-    enable_depth_test();
-    disable_blending();
+void begin_geometry_pass() {
+    ivec2 size = fbo_size(null);
 
-    bind(dr.fbo_geometry);
+    Framebuffer* gbuffer = get_geo_buffer();
+    fbo_use(gbuffer, size);
+
+    set_depth_mode(DepthTest.Less_Equal, true);
+    set_blend_mode(Blend.Overwrite);
+
     clear_color(Black);
     clear_depth();
 
     use(Shaders.gpass);
-}
-
-void draw_geometry(DeferredRenderer* dr, DrawBuffers db, Material_PBR mat, mat4 model) draw_geometry(dr, db, mat, *white_texture, model);
-
-void draw_geometry(DeferredRenderer* dr, DrawBuffers db, mat4 model) {
-    Material_PBR mat = {
-        albedo = {1, 1, 1},
-        metallic = 0.1,
-        roughness = 0.1
-    };
-    draw_geometry(dr, db, mat, *white_texture, model);
-}
-
-void draw_geometry(DeferredRenderer* dr, DrawBuffers db, Material_PBR mat, Texture2D* tex, mat4 model) {
-
-    InstanceData data = {};
-    data.model = model;
-    data.uv_offset_scale = make_vec(vec2_zero, vec2_one);
-    data.albedo_color = make_vec(mat.albedo, 1.0);
-    data.metallic_roughness = make_vec(mat.metallic, mat.roughness);
-    data.albedo_texture = ensure_texture_handle(tex);
-
-    update_ssbo("Instances", *data, sizeof InstanceData);
-
-    // update_buffer(dr.ubo_model.buffer_id, sizeof mat4, *model);
-
-    // bind_texture2D(tex, 0);
-    // set_uniform("u_uv_offset", vec2_zero);
-    // set_uniform("u_uv_scale", vec2_one);
-
-    // set_uniform("albedo_color", mat.albedo);
-    // set_uniform("metallic",     mat.metallic);
-    // set_uniform("roughness",    mat.roughness);
-
-    draw_elements(db);
 }
 
 struct GBuffer_FragData {
@@ -201,18 +155,20 @@ struct GBuffer_FragData {
     float32 metallic, roughness;
 }
 
-GBuffer_FragData read_gbuffer(DeferredRenderer* dr) {
+GBuffer_FragData read_gbuffer(Camera cam) {
     int32 x = mouse_x as int32;
     int32 y = app.window_height as int32 - mouse_y as int32;
 
     GBuffer_FragData data = {};
 
+    update_matrices(*cam);
+
     let pos_met = read_pixel(x, y, 0);
     let nor_rou = read_pixel(x, y, 1);
     let albedo  = read_pixel(x, y, 2);
 
-    let vm = make_mat3(dr.camera.view);
-    data.pos    = mul(vm, xyz(pos_met)) + dr.camera.transform.position;
+    let vm = make_mat3(cam.view);
+    data.pos    = mul(vm, xyz(pos_met)) + cam.transform.position;
     data.normal = mul(vm, xyz(nor_rou));
     data.albedo = xyz(albedo);
     data.metallic = pos_met.w;
@@ -221,73 +177,55 @@ GBuffer_FragData read_gbuffer(DeferredRenderer* dr) {
     return data;
 }
 
+void begin_light_pass(DirLight sun) {
+    ivec2 size = fbo_size(null);
 
-    struct Point { vec3 pos, normal; }
+    Framebuffer* gbuffer = get_geo_buffer();
+    Framebuffer* hdr_buffer = get_hdr_buffer();
 
-void begin_light_pass(DeferredRenderer* dr) {
+    fbo_blit(hdr_buffer, gbuffer, GL_DEPTH_BUFFER_BIT, TextureFilter.nearest);
+    fbo_use(hdr_buffer, size);
 
-    if false {
-        static Point[..] points = list_create(sizeof Point);
-
-        let frag = read_gbuffer(dr);
-
-        gizmo_point(frag.pos, Green);
-        uint32 count = 6;
-        for 1 .. count+1 {
-            float32 s = it / count as float32;
-            gizmo_point(frag.pos + frag.normal * s, Yellow, 0.1 * s);
-        }
-
-        if mouse(Left_Mouse)  list_add(*points, *frag.pos);
-        for 0 .. list_length(points) {
-            let p = points[it];
-            gizmo_point(p.pos, Cyan);
-            for 1 .. count+1 {
-                float32 s = it / count as float32;
-                gizmo_point(p.pos + p.normal * s, Yellow, 0.1 * s);
-            }
-        }
-    }
-
-
-    blit(dr.fbo_hdr, dr.fbo_geometry, GL_DEPTH_BUFFER_BIT, TextureFilter.nearest);
-
-    bind(dr.fbo_hdr);
     clear_color(Black);
 
     if false { // SKYBOX
         use(Shaders.skybox);
+        set_depth_mode(DepthTest.Less_Equal, true);
         set_face_render_mode(Poly.Fill, Poly.Cull);
-        draw_elements(dr.db_inverted_box);
+        draw_elements(db_inverted_box());
     }
 
-    disable_depth_test();
-    enable_additive_blending();
+    set_depth_mode(DepthTest.Disabled, false);
+    set_blend_mode(Blend.Add);
 
-    for uint32 it : 0 .. dr.fbo_geometry.attachments.length {
-        bind_texture2D(dr.fbo_geometry.attachments[it].gl_handle, it);
+    for uint32 it : 0 .. gbuffer.textures.length {
+        bind_texture2D(gbuffer.textures[it], it);
     }
 
     use(Shaders.dirlight);
-    set_uniform("u_dirlight_direction", normalize(dr.sun_dir));
-    set_uniform("u_dirlight_radiance",  dr.sun_radiance);
-    set_uniform("u_dirlight_ambient_factor", dr.sun_ambient_factor);
+    set_uniform("u_dirlight_direction", normalize(sun.dir));
+    set_uniform("u_dirlight_radiance",  sun.radiance);
+    set_uniform("u_dirlight_ambient_factor", sun.ambient_factor);
 
     draw_screen_quad(); // render light volumes
 
 }
 
-void end_frame(DeferredRenderer* dr) {
-    invoke_hdr2ldr(*dr.fbo_hdr, fbo_window());
+void end_frame() {
+    Framebuffer* hdr_buffer = get_hdr_buffer();
+    uint32 hdr = hdr_buffer.textures[0];
+    invoke_hdr2ldr(null, hdr);
 }
 
-void invoke_hdr2ldr(Framebuffer* hdr, Framebuffer fbo) {
-    fbo_bind(fbo);
+void invoke_hdr2ldr(Framebuffer* fbo, uint32 hdr_texture) {
+    fbo_use(fbo, fbo_size(fbo));
+
     use(Shaders.hdr2ldr);
-    disable_depth_test();
-    disable_blending();
-    uint32 tex = hdr.attachments[0].gl_handle;
-    bind_texture2D(tex, 0);
-    glGenerateTextureMipmap(tex);
+    set_depth_mode(DepthTest.Disabled, false);
+    set_blend_mode(Blend.Overwrite);
+
+    bind_texture2D(hdr_texture, 0);
+    // glGenerateTextureMipmap(hdr_texture);
+
     draw_screen_quad();
 }

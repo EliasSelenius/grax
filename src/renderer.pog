@@ -222,7 +222,7 @@ bool grax_loop() {
         data.delta = app.frame_time as float32;
         data.width = app.window_width;
         data.height = app.window_height;
-        update_buffer(application_ubo.buffer_id, sizeof AppData, *data);
+        ogl_buffer_init(application_ubo.buffer_id, sizeof AppData, *data);
     }
 
     glDepthMask(true);
@@ -287,7 +287,10 @@ void grax_init() {
 
     enable_alpha_blending();
     enable_depth_test();
+
     glEnable(GL_CULL_FACE);
+    glEnable(GL_PROGRAM_POINT_SIZE);
+
     // glClearColor(0.1, 0.1, 0.1, 1.0);
     glClearColor(0, 0, 0, 0);
 

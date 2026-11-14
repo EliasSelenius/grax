@@ -26,24 +26,24 @@ RendererData draw2d_renderer = {};
 struct RendererData {
     Draw2D_Batch batch;
     Draw2D_Batch batch_semi_transparent;
-
-    DrawBuffers quad_db;
 }
 
-void init_draw2d() {
-    draw2d_renderer.quad_db = create_draw_buffers(vertex2D_attribs);
-    {
-        float32 p = 0.5;
-        vertex2D[] verts = { {-p, -p, 0, 0, White},
-                             { p, -p, 1, 0, White},
-                             { p,  p, 1, 1, White},
-                             {-p,  p, 0, 1, White} };
+DrawBuffers draw2d_quad() {
+    static DrawBuffers quad_db = {};
+    if quad_db.vao  return quad_db;
 
-        uint32[] inds = { 0, 1, 2,
-                          0, 2, 3 };
+    float p = 0.5;
+    vertex2D[] verts = { {-p, -p, 0, 0, White},
+                            { p, -p, 1, 0, White},
+                            { p,  p, 1, 1, White},
+                            {-p,  p, 0, 1, White} };
 
-        update_buffers(*draw2d_renderer.quad_db, verts, inds);
-    }
+    uint32[] inds = { 0, 1, 2,
+                        0, 2, 3 };
+
+    quad_db = create_draw_buffers(vertex2D_attribs);
+    update_buffers(*quad_db, verts, inds);
+    return quad_db;
 }
 
 
@@ -102,7 +102,7 @@ void draw_sprite(Transform2D tr, float32 depth, Sprite sprite) {
 }
 
 void draw_sprite(Transform2D tr, float32 depth, Sprite sprite, vec4 color_factor, color_additive, color_outline) {
-    draw_texture(draw2d_renderer.quad_db, tr, depth, sprite.tex, sprite.is_semi_transparent, sprite.uv_offset, sprite.uv_scale, color_factor, color_additive, color_outline);
+    draw_texture(draw2d_quad(), tr, depth, sprite.tex, sprite.is_semi_transparent, sprite.uv_offset, sprite.uv_scale, color_factor, color_additive, color_outline);
 }
 
 void draw_sprite(DrawBuffers db, Transform2D tr, float32 depth, Sprite sprite, vec4 color_factor, color_additive, color_outline) {
@@ -110,24 +110,8 @@ void draw_sprite(DrawBuffers db, Transform2D tr, float32 depth, Sprite sprite, v
 }
 
 void draw_texture(Transform2D tr, float32 depth, Texture2D* tex, bool tex_is_semi_transparent, vec4 color_factor, color_additive) {
-    draw_texture(draw2d_renderer.quad_db, tr, depth, tex, tex_is_semi_transparent, vec2_zero, vec2_one, color_factor, color_additive, vec4_zero);
+    draw_texture(draw2d_quad(), tr, depth, tex, tex_is_semi_transparent, vec2_zero, vec2_one, color_factor, color_additive, vec4_zero);
 }
-
-// void draw_texture(Transform2D tr, float32 depth, Texture2D tex, Image_Boundingbox bb, vec4 color_factor, color_additive) {
-//     draw_texture(draw2d_renderer.quad_db, tr, depth, tex, bb, color_factor, color_additive);
-// }
-
-// void draw_texture(DrawBuffers db, Transform2D tr, float32 depth, Texture2D tex, Image_Boundingbox bb, vec4 color_factor, color_additive) {
-//     vec2 uv_offset = {};
-//     vec2 uv_scale = {};
-//     ivec2 size = get_boundingbox_size(bb);
-//     uv_scale.x = size.x / tex.width as float32;
-//     uv_scale.y = size.y / tex.height as float32;
-//     uv_offset.x = bb.min.x / tex.width as float32;
-//     uv_offset.y = bb.min.y / tex.height as float32;
-
-//     draw_texture(db, tr, depth, tex, uv_offset, uv_scale, color_factor, color_additive);
-// }
 
 void draw_texture(
     DrawBuffers db,
@@ -235,23 +219,13 @@ void dispatch_sprites(Draw2D_Batch* batch, Transform2D cam) {
 
 void dispatch_sprites(Transform2D cam) {
 
-    use(Shaders.default2d);
-    enable_depth_test();
-
-    glDepthMask(true);
     // glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    disable_blending();
-    // enable_alpha_blending();
+
+
+    use(Shaders.default2d);
+    set_depth_mode(DepthTest.Less_Equal, true);
+    set_blend_mode(Blend.Overwrite);
     dispatch_sprites(*draw2d_renderer.batch, cam);
-
-
-    glDepthMask(false);
-    enable_alpha_blending();
-    // enable_additive_blending();
-
-    // glEnable(GL_BLEND);
-    // glBlendEquation(GL_FUNC_ADD);
-    // glBlendFunc(GL_SRC_ALPHA, GL_ONE);
 
     {
         let batch = *draw2d_renderer.batch_semi_transparent;
@@ -266,7 +240,8 @@ void dispatch_sprites(Transform2D cam) {
         }
     }
 
-
+    set_depth_mode(DepthTest.Less_Equal, false);
+    set_blend_mode(Blend.Src_Alpha);
     dispatch_sprites(*draw2d_renderer.batch_semi_transparent, cam);
 }
 

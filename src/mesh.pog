@@ -295,7 +295,7 @@ void dispatch_draw_call(Draw_Call* call, Poly front_face, back_face) {
     call.exhausted = true;
 }
 
-void ogl_multi_draw_indirect(GLenum mode, _type, uint32 vao, drawcount, command_buffer, int32 stride) {
+void ogl_multi_draw_indirect(GLenum mode, element_type, uint32 vao, drawcount, command_buffer, int32 stride) {
     if drawcount == 0 return;
 
     uint64 byte_offset = 0;
@@ -304,7 +304,7 @@ void ogl_multi_draw_indirect(GLenum mode, _type, uint32 vao, drawcount, command_
     glBindBuffer(indirect_target, command_buffer);
 
     glBindVertexArray(vao);
-    glMultiDrawElementsIndirect(mode, _type, byte_offset as void*, drawcount, stride);
+    glMultiDrawElementsIndirect(mode, element_type, byte_offset as void*, drawcount, stride);
     glBindVertexArray(0);
 
     glBindBuffer(indirect_target, 0);
@@ -591,16 +591,16 @@ void update_buffers(with DrawBuffers* db, Mesh mesh) {
 void update_buffers(with DrawBuffers* db, vertex2D[] vertices, uint32[] indices) { update_buffers(db, vertices.data, vertices.length, indices.data, indices.length); }
 void update_buffers(with DrawBuffers* db, vertex2D* vertices, uint32 vertices_count, uint32* indices, uint32 indices_count) {
     db.elements_count = indices_count as int32;
-    update_buffer(db.vbo, vertices_count * sizeof vertex2D, vertices);
-    update_buffer(db.ebo, indices_count * sizeof uint32, indices);
+    ogl_buffer_init(db.vbo, vertices_count * sizeof vertex2D, vertices);
+    ogl_buffer_init(db.ebo, indices_count * sizeof uint32, indices);
 }
 
-void update_vertices(with DrawBuffers* db, uint32 vbo_bytes, void* vertices) update_buffer(db.vbo, vbo_bytes, vertices);
+void update_vertices(with DrawBuffers* db, uint32 vbo_bytes, void* vertices) ogl_buffer_init(db.vbo, vbo_bytes, vertices);
 
 void update_indices(with DrawBuffers* db, uint32[] indices) update_indices(db, indices.length, indices.data);
 void update_indices(with DrawBuffers* db, uint32 count, uint32* indices) {
     db.elements_count = count as int32;
-    update_buffer(db.ebo, count * sizeof uint32, indices);
+    ogl_buffer_init(db.ebo, count * sizeof uint32, indices);
 }
 
 void draw_elements(with DrawBuffers db) {
@@ -621,16 +621,6 @@ void draw_elements_lines(with DrawBuffers db) {
     glBindVertexArray(0);
 }
 
-
-
-void update_buffer(uint32 buffer, void[..] list) {
-    uint32 size = list_length(list) * list_stride(list);
-    ogl_buffer_init(buffer, size, list as void*);
-}
-
-void update_buffer(uint32 buffer, size, void* data) {
-    ogl_buffer_init(buffer, size, data);
-}
 
 uint32 ogl_buffer_generate() return ogl_buffer_generate(null);
 uint32 ogl_buffer_generate(char* label) return ogl_buffer_generate(make_string(label));
@@ -657,6 +647,10 @@ void ogl_buffer_init(uint32 buffer_id, size, void* data) {
 
 void ogl_buffer_init(uint32 buffer_id, void[..] list) {
     ogl_buffer_init(buffer_id, list_stride(list) * list_length(list), list as void*);
+}
+
+void ogl_buffer_init(uint32 buffer_id, void[] array) {
+    ogl_buffer_init(buffer_id, (array.stride * array.length) as uint32, array.data as void*);
 }
 
 enum OGL_Access {

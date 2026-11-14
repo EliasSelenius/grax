@@ -6,28 +6,16 @@ struct Batch_Of_Points {
     GizmoPoint[..] points;
 }
 
-Batch_Of_Points create_batch_of_points() {
-    Batch_Of_Points bop = {};
-
-    bop.points = list_create(sizeof GizmoPoint);
-
-    glGenVertexArrays(1, *bop.vao);
-    glBindVertexArray(bop.vao);
-
-    glGenBuffers(1, *bop.vbo);
-    glBindBuffer(GL_ARRAY_BUFFER, bop.vbo);
-
-    init_vertex_layout(sizeof GizmoPoint, gizmo_point_attribs);
-
-    glBindVertexArray(0);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-
-    return bop;
-}
-
 void dispatch(Batch_Of_Points* bop) {
+    if bop.vao == 0 {
+        bop.vbo = ogl_buffer_generate();
+
+        string label = make_string("Batch_Of_Points");
+        bop.vao = make_vao(label, bop.vbo, 0, gizmo_point_attribs);
+    }
+
     uint32 len = list_length(bop.points);
-    update_buffer(bop.vbo, bop.points);
+    ogl_buffer_init(bop.vbo, bop.points);
 
     glBindVertexArray(bop.vao);
     glDrawArrays(GL_POINTS, 0, len);
@@ -37,6 +25,7 @@ void dispatch(Batch_Of_Points* bop) {
 }
 
 void add_point(Batch_Of_Points* batch, GizmoPoint p) {
+    if batch.points == null   batch.points = list_create(sizeof GizmoPoint);
     list_add(*batch.points, *p);
 }
 
@@ -55,17 +44,6 @@ GizmoPoint[..] gizmo_line_segments;
 uint32[..] gizmo_line_segments_indices;
 DrawBuffers db_line_segments;
 
-void gizmo_setup() {
-
-    db_line_segments = create_draw_buffers(gizmo_point_attribs);
-
-    gizmo_line_segments = list_create(sizeof GizmoPoint);
-    gizmo_line_segments_indices = list_create(sizeof uint32);
-
-    gizmo_points_batch = create_batch_of_points();
-
-    glEnable(GL_PROGRAM_POINT_SIZE);
-}
 
 void gizmo_dispatch() {
     use(Shaders.gizmo_points);
@@ -78,7 +56,7 @@ void gizmo_dispatch() {
 
     dispatch(*gizmo_points_batch);
 
-
+    if db_line_segments.vao == 0   db_line_segments = create_draw_buffers(gizmo_point_attribs);
     update_indices(*db_line_segments, list_length(gizmo_line_segments_indices) as uint32, gizmo_line_segments_indices as uint32*);
     update_vertices(*db_line_segments, list_length(gizmo_line_segments) * sizeof GizmoPoint, gizmo_line_segments);
 
@@ -88,6 +66,9 @@ void gizmo_dispatch() {
 }
 
 void gizmo_line(vec3 a, b, Color color) {
+    if gizmo_line_segments         == null  gizmo_line_segments         = list_create(sizeof GizmoPoint);
+    if gizmo_line_segments_indices == null  gizmo_line_segments_indices = list_create(sizeof uint32);
+
     GizmoPoint gp = { pos = a, color = color };
     list_add(*gizmo_line_segments, *gp);
     gp.pos = b;
