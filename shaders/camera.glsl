@@ -20,20 +20,15 @@ vec3 camera_ray(vec2 ndc) {
 
     // TODO: ...
     float fov = 90.0 * deg2rad;
-    float near_plane = 0.1;
-    mat4 view = camera.view;
+    float near_plane = 0.1; // It does not matter what the near plane value is, p gets normalized
 
     float half_near_plane_height = near_plane / tan(Half_Pi - fov / 2.0);
     float half_near_plane_width = half_near_plane_height * (Width / Height);
+    vec2 near_plane_size = vec2(half_near_plane_width, half_near_plane_height);
 
-    vec3 p = vec3(
-        ndc.x * half_near_plane_width,
-        ndc.y * half_near_plane_height,
-        -near_plane);
-
-    mat3 m = transpose(mat3(view));
-    vec3 ray = normalize(m * p);
-    return ray;
+    vec3 p = vec3(ndc * near_plane_size, -near_plane);
+    // return noz(p) * mat3(camera.view);
+    return inverse(mat3(camera.view)) * noz(p);
 }
 
 // Possible optimization: https://iquilezles.org/articles/raypolys/

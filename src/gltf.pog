@@ -52,7 +52,7 @@ struct glTF_Mesh_Primitives {
 
 
 void gltf_load(char* file_name) {
-    byte[] bytes = read_binary_file(file_name);
+    byte[] bytes = fileread_bytes(file_name);
 
     struct Gltf_Header {
         uint32 magic;

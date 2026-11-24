@@ -4,14 +4,20 @@ float64 sin(float64 t);
 float64 asin(float64 t);
 float sinf(float t);
 float asinf(float t);
+
 float64 cos(float64 t);
 float64 acos(float64 t);
 float cosf(float t);
 float acosf(float t);
+
 float64 tan(float64 t);
 float64 atan(float64 t);
 float tanf(float t);
 float atanf(float t);
+
+float64 atan2(float64 y, x);
+float atan2f(float y, x);
+
 float64 sqrt(float64 x);
 float sqrtf(float x);
 float floorf(float x);
@@ -21,6 +27,8 @@ float64 exp(float64 x);
 float expf(float x);
 float fmodf(float x, y);
 float64 fmod(float64 x, y);
+
+
 
 const Pi = 3.14159265359;
 const Half_Pi = Pi / 2.0;
@@ -541,17 +549,13 @@ mat4 make_mat4_inverse(vec3 position, scale, quat rotation) {
     mat4 res = quat2matrix(normalize(conj(rotation)));
     // mat4 res = transpose(quat2matrix(normalize(rotation)));
 
-    vec4 S = { 1.0 / scale.x,
-               1.0 / scale.y,
-               1.0 / scale.z, 0.0 };
+    vec4 s = make_vec(vec3_one / scale, 0.0);
+    res.row1 = res.row1 * s;
+    res.row2 = res.row2 * s;
+    res.row3 = res.row3 * s;
 
-    res.row1 = res.row1 * S;
-    res.row2 = res.row2 * S;
-    res.row3 = res.row3 * S;
-
-    res.row4.x = -dot(xyz(col1(res)), position);
-    res.row4.y = -dot(xyz(col2(res)), position);
-    res.row4.z = -dot(xyz(col3(res)), position);
+    vec3 p = position * make_mat3(res);
+    res.row4 = make_vec(p * -1.0, 1.0);
 
     return res;
 }

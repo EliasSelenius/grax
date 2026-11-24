@@ -58,7 +58,7 @@ void gizmo_dispatch() {
 
     if db_line_segments.vao == 0   db_line_segments = create_draw_buffers(gizmo_point_attribs);
     update_indices(*db_line_segments, list_length(gizmo_line_segments_indices) as uint32, gizmo_line_segments_indices as uint32*);
-    update_vertices(*db_line_segments, list_length(gizmo_line_segments) * sizeof GizmoPoint, gizmo_line_segments);
+    ogl_buffer_init(db_line_segments.vbo, gizmo_line_segments);
 
     draw_elements_lines(db_line_segments);
     list_clear(gizmo_line_segments);
@@ -107,7 +107,7 @@ bool gizmo_transform(Transform* tr, Camera cam) {
 bool gizmo_transform_axis(Transform* tr, vec3 ray, vec3 axis, Color color, Camera cam) {
 
     float32 size = 0.1;
-    if dot(ray, normalize(sub(add(tr.position, axis), cam.transform.position))) > 0.999 {
+    if dot(ray, normalize(sub(add(tr.position, axis), cam.tr.position))) > 0.999 {
         size *= 2;
         if mouse(Left_Mouse) {
             tr.position = add(tr.position, axis);

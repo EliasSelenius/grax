@@ -73,7 +73,7 @@ DrawBuffers db_inverted_box() {
 
     db_invbox = create_draw_buffers({.vec3} as Vertex_Attrib_Type[]);
     update_indices(*db_invbox, inv_box_indices);
-    update_vertices(*db_invbox, inv_box_vertices.length * sizeof vec3, inv_box_vertices.data);
+    ogl_buffer_init(db_invbox.vbo, inv_box_vertices);
     return db_invbox;
 }
 
@@ -91,6 +91,7 @@ void draw_screen_quad() {
     // combined with there not being any vao, GL decides the best thing to do is throw an error.
 }
 
+// void fullscreen_pass(Shader* shader, DepthTest dtest, Blend blend)
 
 
 Framebuffer* get_geo_buffer() {
@@ -168,7 +169,7 @@ GBuffer_FragData read_gbuffer(Camera cam) {
     let albedo  = read_pixel(x, y, 2);
 
     let vm = make_mat3(cam.view);
-    data.pos    = mul(vm, xyz(pos_met)) + cam.transform.position;
+    data.pos    = mul(vm, xyz(pos_met)) + cam.tr.position;
     data.normal = mul(vm, xyz(nor_rou));
     data.albedo = xyz(albedo);
     data.metallic = pos_met.w;
@@ -203,9 +204,7 @@ void begin_light_pass(DirLight sun) {
     }
 
     use(Shaders.dirlight);
-    set_uniform("u_dirlight_direction", normalize(sun.dir));
-    set_uniform("u_dirlight_radiance",  sun.radiance);
-    set_uniform("u_dirlight_ambient_factor", sun.ambient_factor);
+    set_uniform("u_sky.sun_dir", normalize(sun.dir));
 
     draw_screen_quad(); // render light volumes
 

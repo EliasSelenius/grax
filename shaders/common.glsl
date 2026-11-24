@@ -34,6 +34,13 @@ vec3 noz(vec3 v) {
     return normalize(v);
 }
 
+// (radius, yaw, pitch)
+vec3 polar(vec3 p) {
+    float elev = atan(p.y, length(p.xz));
+    float azim = atan(p.z, p.x);
+    float r = length(p);
+    return vec3(r, azim, elev);
+}
 
 mat3 create_mat3(vec2 pos, float rot, vec2 scale) {
     float c = cos(rot);
@@ -137,7 +144,7 @@ float ray_plane_intersects(vec3 o, vec3 d, vec3 p, vec3 n) {
     // return true;
 }
 
-vec2 ray_aabb_intersects(vec3 o, vec3 r, vec3 l, vec3 h) {
+vec2 in_box(vec3 o, vec3 r, vec3 l, vec3 h) {
     vec3 t_low  = (l - o) / r;
     vec3 t_high = (h - o) / r;
     vec3 t_close = min(t_low, t_high);
@@ -160,10 +167,10 @@ bool ray_sphere_intersects(vec3 o, vec3 d, vec3 c, float radius, inout float dis
     rd: raydirection
     sr: sphere radius
 
-    vec2 ts = raycast_sphere(r0, rd, sr)
+    vec2 ts = in_sphere(r0, rd, sr)
     if ts.x <= ts.y then: ray hit otherwise: ray miss
 */
-vec2 raycast_sphere(vec3 r0, vec3 rd, float sr) {
+vec2 in_sphere(vec3 r0, vec3 rd, float sr) {
     float a = dot(rd, rd);
     float b = 2.0 * dot(rd, r0);
     float c = dot(r0, r0) - (sr * sr);
@@ -174,8 +181,8 @@ vec2 raycast_sphere(vec3 r0, vec3 rd, float sr) {
     return vec2(-b - sqrt(d), -b + sqrt(d)) / (2.0*a);
 }
 
-vec2 raycast_sphere(vec3 r0, vec3 rd, vec3 center, float sr) {
-    return raycast_sphere(r0 - center, rd, sr);
+vec2 in_sphere(vec3 r0, vec3 rd, vec3 center, float sr) {
+    return in_sphere(r0 - center, rd, sr);
 }
 
 /*
@@ -304,12 +311,12 @@ vec3 atmosphere(vec3 view_dir, float dist2ground, Skybox sky, out vec3 total_tra
     sky.sun_dir = normalize(sky.sun_dir);
     view_dir    = normalize(view_dir);
 
-    vec2 dists_atmos = raycast_sphere(r0, view_dir, sky.atmos_radius);
+    vec2 dists_atmos = in_sphere(r0, view_dir, sky.atmos_radius);
     if (dists_atmos.x > dists_atmos.y) return vec3(100,0,0);
 
     float view_step = 0.0;
     if (isinf(dist2ground)) {
-        float dist_planet = raycast_sphere(r0, view_dir, sky.planet_radius).x;
+        float dist_planet = in_sphere(r0, view_dir, sky.planet_radius).x;
         float dist = min(dists_atmos.y, dist_planet);
         view_step = (dist - dists_atmos.x) / float(View_Ray_Samples);
     } else {
@@ -328,7 +335,7 @@ vec3 atmosphere(vec3 view_dir, float dist2ground, Skybox sky, out vec3 total_tra
         vec3 pos = r0 + view_dir * t;
 
         // lightray
-        float dist2atmos = raycast_sphere(pos, sky.sun_dir, sky.atmos_radius).y;
+        float dist2atmos = in_sphere(pos, sky.sun_dir, sky.atmos_radius).y;
         vec2 light_od = integrate_optical_depth(pos, sky.sun_dir, Light_Ray_Samples, dist2atmos, sky);
 
         vec2 density = atmosphere_density(pos, sky);

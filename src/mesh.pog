@@ -585,7 +585,7 @@ DrawBuffers create_draw_buffers(Vertex_Attrib_Type[] attribs,
 
 void update_buffers(with DrawBuffers* db, Mesh mesh) {
     update_indices(db, list_length(mesh.indices), mesh.indices as uint32*);
-    update_vertices(db, list_length(mesh.vertices) * sizeof vertex3D, mesh.vertices as void*);
+    ogl_buffer_init(db.vbo, mesh.vertices);
 }
 
 void update_buffers(with DrawBuffers* db, vertex2D[] vertices, uint32[] indices) { update_buffers(db, vertices.data, vertices.length, indices.data, indices.length); }
@@ -594,8 +594,6 @@ void update_buffers(with DrawBuffers* db, vertex2D* vertices, uint32 vertices_co
     ogl_buffer_init(db.vbo, vertices_count * sizeof vertex2D, vertices);
     ogl_buffer_init(db.ebo, indices_count * sizeof uint32, indices);
 }
-
-void update_vertices(with DrawBuffers* db, uint32 vbo_bytes, void* vertices) ogl_buffer_init(db.vbo, vbo_bytes, vertices);
 
 void update_indices(with DrawBuffers* db, uint32[] indices) update_indices(db, indices.length, indices.data);
 void update_indices(with DrawBuffers* db, uint32 count, uint32* indices) {

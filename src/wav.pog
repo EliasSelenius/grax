@@ -33,7 +33,7 @@ struct Wav_File {
 Wav_File load_wav(char* filename) {
     Wav_File wav = {};
 
-    uint8[] content = read_binary_file(filename);
+    uint8[] content = fileread_bytes(filename);
     wav.header = content.data;
 
     print("Wav_Header: ", make_string(wav.header.riff as char*, 4), "\n");

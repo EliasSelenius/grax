@@ -492,9 +492,9 @@ void shader_introspect(Shader* program) {
     int32 ubo_count     = get_program_interface(program.gl_handle, OGL_ProgramInterface.uniform_block, OGL_InterfaceParam.active_resources);
     int32 ssbo_count    = get_program_interface(program.gl_handle, OGL_ProgramInterface.storage_block, OGL_InterfaceParam.active_resources);
 
-    program.uniforms       = arena_array(program.arena, sizeof Shader_Uniform,       uniform_count);
-    program.uniform_blocks = arena_array(program.arena, sizeof Shader_Uniform_Block, ubo_count);
-    program.storage_blocks = arena_array(program.arena, sizeof Shader_Storage_Block, ssbo_count);
+    program.uniforms       = arena_array(program.arena, sizeof Shader_Uniform,       uniform_count as uint32);
+    program.uniform_blocks = arena_array(program.arena, sizeof Shader_Uniform_Block, ubo_count as uint32);
+    program.storage_blocks = arena_array(program.arena, sizeof Shader_Storage_Block, ssbo_count as uint32);
 
     for 0 .. uniform_count {
         OGL_ProgramInterface interface = .uniform;
@@ -530,7 +530,7 @@ void shader_introspect(Shader* program) {
         res.buffer_binding = data.buffer_binding;
         res.buffer_data_size = data.buffer_data_size;
 
-        res.active_variables = arena_array(program.arena, sizeof int32, data.num_active_variables);
+        res.active_variables = arena_array(program.arena, sizeof int32, data.num_active_variables as uint32);
         get_program_resource(program.gl_handle, interface, it, { GL_ACTIVE_VARIABLES } as GLenum[], res.active_variables.data);
     }
 
@@ -546,24 +546,10 @@ void shader_introspect(Shader* program) {
         res.buffer_binding = data.buffer_binding;
         res.buffer_data_size = data.buffer_data_size;
 
-        res.active_variables = arena_array(program.arena, sizeof int32, data.num_active_variables);
+        res.active_variables = arena_array(program.arena, sizeof int32, data.num_active_variables as uint32);
         get_program_resource(program.gl_handle, interface, it, { GL_ACTIVE_VARIABLES } as GLenum[], res.active_variables.data);
     }
 }
-
-
-// struct Shader_Uniform {
-//     Shader_Resource_Flags flags;
-//     string name;
-//     GLenum ogl_type;
-//     int32 array_size;
-//     int32 offset;
-//     int32 block_index;
-//     int32 array_stride;
-//     int32 matrix_stride;
-//     int32 atomic_counter_buffer_index;
-//     int32 location;
-// }
 
 void draw_ui_shader() {
     static int32 shader_index = 0;

@@ -5,11 +5,11 @@ struct Transform {
     quat rotation;
 }
 
-mat4 to_matrix(with Transform t) {
-    return make_mat4(t.position, t.scale, t.rotation);
+mat4 to_matrix(Transform tr) {
+    return make_mat4(tr.position, tr.scale, tr.rotation);
 }
-mat4 to_inverse_matrix(with Transform t) {
-    return make_mat4_inverse(t.position, t.scale, t.rotation);
+mat4 to_inverse_matrix(Transform tr) {
+    return make_mat4_inverse(tr.position, tr.scale, tr.rotation);
 }
 
 
@@ -21,9 +21,9 @@ Transform transform_default() {
     };
 }
 
-vec3 left   (with Transform tr) return xyz(quat2matrix(tr.rotation).row1);
-vec3 up     (with Transform tr) return xyz(quat2matrix(tr.rotation).row2);
-vec3 forward(with Transform tr) return xyz(quat2matrix(tr.rotation).row3);
+vec3 left   (Transform tr) return xyz(quat2matrix(tr.rotation).row1);
+vec3 up     (Transform tr) return xyz(quat2matrix(tr.rotation).row2);
+vec3 forward(Transform tr) return xyz(quat2matrix(tr.rotation).row3);
 
 
 void rotate(with Transform* tr, quat q) {
@@ -186,63 +186,71 @@ float32 sphere_dist(vec3 p0, float32 r0, vec3 p1, float32 r1) return dist(p0, p1
 // ------------Camera-------------------------------------------------------------------
 
 struct Camera {
-    Transform transform;
-    float32 fov;
-    float32 near_plane, far_plane;
-
+    Transform tr;
+    float fov, near, far;
     mat4 view, projection;
 }
 
-Camera make_camera(float32 fov, float32 near, float32 far) {
+Camera make_camera(float fov, near, far) {
     Camera cam = {};
-    cam.transform = transform_default();
-    cam.fov = fov;
-    cam.near_plane = near;
-    cam.far_plane = far;
+    cam.tr   = {scale=vec3_one};
+    cam.fov  = fov;
+    cam.near = near;
+    cam.far  = far;
 
-    cam.view = mat4_identity();
-    cam.projection = mat4_identity();
+    cam.view       = mat4_id;
+    cam.projection = mat4_id;
 
     return cam;
 }
 
-void update_matrices(with Camera* cam) {
-    cam.projection = perspective(cam.fov, app.width_over_height, cam.near_plane, cam.far_plane);
+mat4 camera_projection(Camera cam) return perspective(cam.fov, app.width_over_height, cam.near, cam.far);
 
-    let m = to_matrix(cam.transform);
-    let xaxis = xyz(m.row1) * -1;
-    let yaxis = xyz(m.row2);
-    let zaxis = xyz(m.row3) * -1;
+mat4 camera_view(Camera cam) {
+    mat4 inv = to_inverse_matrix(cam.tr);
+    // flipping x and z axis so that the cameras forward vector is in the viewport direction.
+    // This means functons like look_at() and forward() work correctly.
+    return inv * mat4_scale(-1, 1, -1);
+}
 
-    cam.view = {
-        // the axises here are on the columns (insted of rows) because the transpose of an orthonormalized matrix is the same as its inverse
-        xaxis.x, yaxis.x, zaxis.x, 0,
-        xaxis.y, yaxis.y, zaxis.y, 0,
-        xaxis.z, yaxis.z, zaxis.z, 0,
-        -dot(xaxis, cam.transform.position),
-        -dot(yaxis, cam.transform.position),
-        -dot(zaxis, cam.transform.position), 1
-    };
+void update_matrices(Camera* cam) {
+    cam.projection = camera_projection(@cam);
+    cam.view       = camera_view(@cam);
+
+    // let m = to_matrix(cam.tr);
+    // let xaxis = xyz(m.row1) * -1;
+    // let yaxis = xyz(m.row2);
+    // let zaxis = xyz(m.row3) * -1;
+
+    // cam.view = {
+    //     // the axises here are on the columns (insted of rows) because the transpose of an orthonormalized matrix is the same as its inverse
+    //     xaxis.x, yaxis.x, zaxis.x, 0,
+    //     xaxis.y, yaxis.y, zaxis.y, 0,
+    //     xaxis.z, yaxis.z, zaxis.z, 0,
+    //     -dot(xaxis, cam.tr.position),
+    //     -dot(yaxis, cam.tr.position),
+    //     -dot(zaxis, cam.tr.position), 1
+    // };
 }
 
 void camera_fly_control(Camera* cam) camera_fly_control(cam, 1.0);
 void camera_fly_control(Camera* cam, float32 speed) {
-    let m = to_matrix(cam.transform); // TODO: this is wrong cuz we dont want the scale part in there
+    let m = to_matrix(cam.tr); // TODO: this is wrong cuz we dont want the scale part in there
 
     vec3 left = xyz(m.row1);
     vec3 forward = xyz(m.row3);
 
     if mouse(Right_Mouse) {
-        rotate(*cam.transform, left, (-dmouse_y / 100.0) as float32);
-        rotate(*cam.transform, vec3_unit_y, (dmouse_x / 100.0) as float32);
+        rotate(*cam.tr, left, (-dmouse_y / 100.0) as float32);
+        rotate(*cam.tr, vec3_unit_y, (dmouse_x / 100.0) as float32);
     }
 
     if key(GLFW_KEY_LEFT_SHIFT) {
         speed *= 10;
     }
 
-    translate(*cam.transform, mul(forward, Input.wasd.y * speed));
-    translate(*cam.transform, mul(left,   -Input.wasd.x * speed));
+    translate(*cam.tr, mul(forward, Input.wasd.y * speed));
+    translate(*cam.tr, mul(left,   -Input.wasd.x * speed));
 }
 
 void camera_orbit_control(Camera* cam, vec3 center) {
@@ -282,8 +290,8 @@ void camera_orbit_control(Camera* cam, Transform local_space) {
     vec3 l = { cosf(yaw) * c, sinf(pitch), sinf(yaw) * c };
     l = l * make_mat3(quat2matrix(local_space.rotation));
 
-    cam.transform.position = l * zoom + local_space.position;
-    look_at(*cam.transform, local_space.position, up(local_space));
+    cam.tr.position = l * zoom + local_space.position;
+    look_at(*cam.tr, local_space.position, up(local_space));
 }
 
 void mouse_drag_control(Transform2D* tr) {
@@ -312,24 +320,18 @@ vec2 screen2arcndc(float32 x, y) {
     return screen2ndc(x, y) * {app.width_over_height, 1};
 }
 
-vec3 camera_ray(Camera cam, vec2 arcndc) {
-    float32 half_near_plane_height = cam.near_plane / tanf(Half_Pi - cam.fov / 2.0);
-    float32 half_near_plane_width = half_near_plane_height;// * app.width_over_height;
+vec3 camera_ray(Camera cam, vec2 arcndc) return camera_ray_ndc(cam, arcndc * {app.height_over_width, 1});
+vec3 camera_ray_ndc(Camera cam, vec2 ndc) {
+    float half_near_plane_height = cam.near / tanf(Half_Pi - cam.fov / 2.0);
+    float half_near_plane_width = half_near_plane_height * app.width_over_height;
+    vec2 near_plane_size = {half_near_plane_width, half_near_plane_height};
 
-    // NOTE: the first, second and third columns of the cameras view matrix is the side, up and forward vectors respectively. because the view matrix is the transpose of the cam model matrix
-    let left    = xyz(col1(cam.view));
-    let up      = xyz(col2(cam.view));
-    let forward = xyz(col3(cam.view));
-
-    vec3 ray = {};
-    ray = ray + left * arcndc.x * half_near_plane_width;
-    ray = ray + up   * arcndc.y * half_near_plane_height;
-    ray = ray + forward * -cam.near_plane;
-    return normalize(ray);
+    vec3 ray = make_vec(ndc*{-1,1} * near_plane_size, cam.near);
+    return noz(ray) * make_mat3(to_matrix(cam.tr));
 }
 
 vec3 world2arcndc(Camera cam, vec3 pos) {
-    let ndc = make_vec(pos, 1) * cam.view * cam.projection;
+    let ndc = make_vec(pos, 1) * camera_view(cam) * camera_projection(cam);
     ndc = ndc / ndc.w;
     ndc.x *= app.width_over_height;
     return xyz(ndc);
