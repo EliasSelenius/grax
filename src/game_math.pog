@@ -193,7 +193,7 @@ struct Camera {
 
 Camera make_camera(float fov, near, far) {
     Camera cam = {};
-    cam.tr   = {scale=vec3_one};
+    cam.tr   = transform_default();
     cam.fov  = fov;
     cam.near = near;
     cam.far  = far;

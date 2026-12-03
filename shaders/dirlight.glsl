@@ -124,8 +124,8 @@ void main() {
 
     // light += (vec3(0.9) - total_transmittance) * vec3(1,0,0);
 
-    light = max(vec3(0.0), light);
     light = light * total_transmittance + atmos_radiance;
+    light = max(vec3(0.0), light);
 
 
     // if (u_fog_enabled != 0) {
@@ -157,5 +157,6 @@ void main() {
 
 
     FragColor = light;
+    // if (draw_sky) FragColor = vec3(1.0,0.0,0.0);
 }
 #endif
