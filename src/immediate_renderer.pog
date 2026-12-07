@@ -81,7 +81,7 @@ void dispatch_layer(RenderLayer* layer, Transform2D cam) {
             update_buffers(*tb.db, tb.vertices as void*, vert_count, tb.indices as void*, ind_count);
 
             use(tb.shader);
-            bind(tb.texture);
+            bind_texture2D(tb.texture.gl_handle, 0);
             apply_camera(cam_tr);
             draw_elements(tb.db);
         }

@@ -107,7 +107,7 @@ Framebuffer* get_geo_buffer() {
 Framebuffer* get_hdr_buffer() {
     static Framebuffer hdr_buffer = {};
     if hdr_buffer.gl_handle == 0 {
-        hdr_buffer = make_fbo("hdr_buffer", true, TextureFormat.rgb16f);
+        hdr_buffer = make_fbo("hdr_buffer", true, TextureFormat.rgba16f);
         fbo_use(*hdr_buffer, fbo_size(null));
     }
     return *hdr_buffer;
@@ -227,4 +227,82 @@ void invoke_hdr2ldr(Framebuffer* fbo, uint32 hdr_texture) {
     // glGenerateTextureMipmap(hdr_texture);
 
     draw_screen_quad();
+}
+
+void dualkawase_blur(uint32 texture, iterations) {
+    dualkawase_blur(texture, texture, iterations);
+}
+
+void dualkawase_blur(uint32 dst_texture, src_texture, iterations) {
+    if iterations == 0 return;
+
+    ivec2 local_size = {16,16};
+    ivec2 dst_size = ogl_texture_size(dst_texture, 0);
+
+    GLenum format = ogl_texture_internal_format(dst_texture, 0);
+
+    static uint32[] texture_pool = {};
+    static ivec2 resolution;
+
+    bool reinit = !equals(dst_size, resolution);
+    resolution = dst_size;
+
+    uint32 max_iterations = log2f(min_axis(dst_size) as float) as uint32;
+    iterations = min(iterations, max_iterations);
+
+    if texture_pool.length < iterations {
+        reinit = true;
+        uint32 oldlen = texture_pool.length;
+        texture_pool = span_realloc(texture_pool, iterations);
+        for oldlen .. texture_pool.length {
+            texture_pool[it] = 0;
+        }
+    }
+
+    if reinit {
+        ivec2 size = dst_size;
+
+        for 0 .. iterations {
+            size = (size + ivec2_one) / 2;
+
+            uint32* tex = *texture_pool[it];
+            if !glIsTexture(@tex)  glGenTextures(1, tex);
+
+            TextureFilter filter = .linear;
+            TextureWrapMode wrap = .clamp_to_edge;
+            ogl_tex2D(@tex, size.x, size.y, format, filter, wrap);
+        }
+    }
+
+
+    void dualkawase_dispatch(uint32 dst_texture, src_texture) {
+
+        int level = 0;
+        uint32 unit = 0;
+        GLenum format = ogl_texture_internal_format(dst_texture, 0);
+
+        glBindImageTexture(unit, dst_texture, level, false, 0, OGL_Access.writeonly, format);
+        ogl_bind_texture(0, src_texture);
+
+        ivec2 dst_size = ogl_texture_size(dst_texture, 0);
+        ivec2 local_size = {16,16};
+        ivec2 groups = (dst_size + local_size - ivec2_one) / local_size;
+        dispatch_compute(make_ivec(groups, 1));
+        glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+    }
+
+
+    use(Shaders.dualkawase);
+
+    set_uniform("u_downsample", 1 as int);
+    dualkawase_dispatch(texture_pool[0], src_texture);
+    for 1 .. iterations {
+        dualkawase_dispatch(texture_pool[it], texture_pool[it-1]);
+    }
+
+    set_uniform("u_downsample", 0 as int);
+    for 1 .. iterations {
+        dualkawase_dispatch(texture_pool[iterations - it - 1], texture_pool[iterations - it]);
+    }
+    dualkawase_dispatch(dst_texture, texture_pool[0]);
 }

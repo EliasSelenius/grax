@@ -15,7 +15,7 @@ struct Framebuffer {
 Framebuffer make_fbo(char* label, bool depth, TextureFormat[] formats) {
     Framebuffer fbo = {};
     fbo.label = make_string(label);
-    fbo.formats = alloc_span(formats.length, sizeof TextureFormat);
+    fbo.formats = span_calloc(formats.length, sizeof TextureFormat);
     for 0 .. formats.length   fbo.formats[it] = formats[it];
     fbo.has_depth_storage = depth;
     return fbo;
@@ -55,7 +55,7 @@ void fbo_use(Framebuffer* fbo, uint32 w, h) {
         }
 
         uint32 count = fbo.formats.length;
-        fbo.textures = alloc_span(count, sizeof uint32);
+        fbo.textures = span_calloc(count, sizeof uint32);
         glGenTextures(count, fbo.textures.data);
 
         GLenum* draw_buffers = malloc(count * sizeof GLenum);
@@ -66,7 +66,7 @@ void fbo_use(Framebuffer* fbo, uint32 w, h) {
             uint32 tex = fbo.textures[it];
             TextureFilter filter = .nearest;
             TextureWrapMode wrap = .repeat;
-            ogl_tex2D(tex, w, h, fbo.formats[it], filter, wrap);
+            ogl_tex2D(tex, w, h, oglenum(fbo.formats[it]), filter, wrap);
 
             glFramebufferTexture2D(GL_FRAMEBUFFER, attachment, GL_TEXTURE_2D, tex, 0);
         }
@@ -95,7 +95,7 @@ void fbo_use(Framebuffer* fbo, uint32 w, h) {
         TextureFilter filter = .nearest;
         TextureWrapMode wrap = .repeat;
         for 0 .. fbo.textures.length {
-            ogl_tex2D(fbo.textures[it], w, h, fbo.formats[it], filter, wrap);
+            ogl_tex2D(fbo.textures[it], w, h, oglenum(fbo.formats[it]), filter, wrap);
         }
 
         TextureFormat format = .depth_component;
@@ -106,6 +106,7 @@ void fbo_use(Framebuffer* fbo, uint32 w, h) {
     glViewport(0, 0, w, h);
 }
 
+// OpenGL wiki: https://wikis.khronos.org/opengl/Image_Format
 enum TextureFormat {
     rgb16f;  // 3 x float16
     rgba16f; // 4 x float16
@@ -131,20 +132,20 @@ struct Texture2D {
     uint32 gl_handle;
 }
 
-GLenum get_opengl_filter(TextureFilter filter) switch filter {
+GLenum oglenum(TextureFilter filter) switch filter {
     case .nearest: return GL_NEAREST;
     case .linear:  return GL_LINEAR;
     default:       return 0;
 }
 
-GLenum get_opengl_wrap_mope(TextureWrapMode mode) switch mode {
+GLenum oglenum(TextureWrapMode mode) switch mode {
     case .repeat:          return GL_REPEAT;
     case .mirrored_repeat: return GL_MIRRORED_REPEAT;
     case .clamp_to_edge:   return GL_CLAMP_TO_EDGE;
     default:               return 0;
 }
 
-GLint get_opengl_internal_format(TextureFormat format) switch format {
+GLint oglenum(TextureFormat format) switch format {
     case .rgb16f:          return GL_RGB16F;
     case .rgba16f:         return GL_RGBA16F;
     case .rgb32f:          return GL_RGB32F;
@@ -164,7 +165,7 @@ void ogl_init_renderbuffer(uint32* rbo, uint32 w, h, TextureFormat format) {
 
     GLenum target = GL_RENDERBUFFER;
     glBindRenderbuffer(target, @rbo);
-    glRenderbufferStorage(target, get_opengl_internal_format(format), w as GLsizei, h as GLsizei);
+    glRenderbufferStorage(target, oglenum(format), w as GLsizei, h as GLsizei);
     glBindRenderbuffer(target, 0);
 }
 
@@ -184,7 +185,7 @@ void fbo_blit(Framebuffer* dst, src, ivec2 dst_p1, dst_p2, src_p1, src_p2, GLbit
     glBlitFramebuffer(
         src_p1.x, src_p1.y, src_p2.x, src_p2.y,
         dst_p1.x, dst_p1.y, dst_p2.x, dst_p2.y,
-        mask, get_opengl_filter(filter));
+        mask, oglenum(filter));
 }
 
 void fbo_blit(Framebuffer* dst, src, ivec2 p1, ivec2 p2, GLbitfield mask, TextureFilter filter) {
@@ -216,15 +217,14 @@ Texture2D load_texture2D(char* name) {
     return tex;
 }
 
-void ogl_tex2D(uint32 tex, w, h, TextureFormat internal_format, TextureFilter filter, TextureWrapMode wrap) {
+void ogl_tex2D(uint32 tex, w, h, GLenum internal_format, TextureFilter filter, TextureWrapMode wrap) {
     GLenum target = GL_TEXTURE_2D;
-    GLint iformat = get_opengl_internal_format(internal_format);
 
     glBindTexture(target, tex);
     set_wrap_mode(wrap);
     set_filter(filter);
 
-    glTexImage2D(target, 0, iformat, w, h, 0,
+    glTexImage2D(target, 0, internal_format, w, h, 0,
         // TODO: if pointer is null, must we have correct values for type and format?
         GL_RGBA, GL_UNSIGNED_BYTE, null);
     glBindTexture(target, 0);
@@ -252,33 +252,49 @@ Texture2D create_texture2D(Image image) {
     return tex;
 }
 
-void bind(with Texture2D tex) { bind_texture2D(tex.gl_handle, 0); }
-void bind(with Texture2D tex, uint32 index) { bind_texture2D(tex.gl_handle, index); }
 void bind_texture2D(uint32 gl_handle, uint32 index) {
     glActiveTexture(GL_TEXTURE0 + index);
     glBindTexture(GL_TEXTURE_2D, gl_handle);
 }
 
-void set_wrap_mode(TextureWrapMode mode) {
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, get_opengl_wrap_mope(mode));
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, get_opengl_wrap_mope(mode));
+void ogl_bind_texture(uint32 unit, tex) {
+    glBindTextureUnit(unit, tex);
 }
 
-void set_wrap_mode(with Texture2D tex, TextureWrapMode mode) {
-    bind(tex);
-    set_wrap_mode(mode);
-    glBindTexture(GL_TEXTURE_2D, 0);
+void set_wrap_mode(TextureWrapMode wrap) {
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, oglenum(wrap));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, oglenum(wrap));
+}
+
+void set_wrap_mode(Texture2D tex, TextureWrapMode wrap) {
+    glTextureParameteri(tex.gl_handle, GL_TEXTURE_WRAP_S, oglenum(wrap));
+    glTextureParameteri(tex.gl_handle, GL_TEXTURE_WRAP_T, oglenum(wrap));
 }
 
 void set_filter(TextureFilter filter) {
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, get_opengl_filter(filter));
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, get_opengl_filter(filter));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, oglenum(filter));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, oglenum(filter));
 }
 
-void set_filter(with Texture2D tex, TextureFilter filter) {
-    bind(tex);
-    set_filter(filter);
-    glBindTexture(GL_TEXTURE_2D, 0);
+void set_filter(Texture2D tex, TextureFilter filter) {
+    glTextureParameteri(tex.gl_handle, GL_TEXTURE_MIN_FILTER, oglenum(filter));
+    glTextureParameteri(tex.gl_handle, GL_TEXTURE_MAG_FILTER, oglenum(filter));
+}
+
+// void glGetTextureLevelParameterfv(GLuint texture, GLint level, GLenum pname, GLfloat* params);
+// void glGetTextureLevelParameteriv(GLuint texture, GLint level, GLenum pname, GLint* params);
+
+ivec2 ogl_texture_size(uint32 tex, int level) {
+    ivec2 size = {};
+    glGetTextureLevelParameteriv(tex, level, GL_TEXTURE_WIDTH,  *size.x);
+    glGetTextureLevelParameteriv(tex, level, GL_TEXTURE_HEIGHT, *size.y);
+    return size;
+}
+
+GLenum ogl_texture_internal_format(uint32 tex, int level) {
+    int format = 0;
+    glGetTextureLevelParameteriv(tex, level, GL_TEXTURE_INTERNAL_FORMAT, *format);
+    return format as GLenum;
 }
 
 // GLuint64 glGetTextureHandleARB(GLuint texture);

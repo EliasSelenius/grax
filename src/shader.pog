@@ -598,6 +598,7 @@ void draw_ui_shader() {
         cursor.x += text_size*0.5;
 
         char* type_name = glsl_type_name(glsl_type);
+        if type_name; else type_name = "null";
         cursor = draw_text(cursor, text_size, type_name, Purple);
         cursor = draw_text(cursor, text_size, " ", color_text);
         cursor = draw_text(cursor, text_size, uni.name,  color_text);

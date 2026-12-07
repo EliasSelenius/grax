@@ -1,32 +1,39 @@
 
 
-float64 sin(float64 t);
-float64 asin(float64 t);
-float sinf(float t);
-float asinf(float t);
+double sin(double t);
+double asin(double t);
+float  sinf(float t);
+float  asinf(float t);
 
-float64 cos(float64 t);
-float64 acos(float64 t);
-float cosf(float t);
-float acosf(float t);
+double cos(double t);
+double acos(double t);
+float  cosf(float t);
+float  acosf(float t);
 
-float64 tan(float64 t);
-float64 atan(float64 t);
-float tanf(float t);
-float atanf(float t);
+double tan(double t);
+double atan(double t);
+float  tanf(float t);
+float  atanf(float t);
 
-float64 atan2(float64 y, x);
-float atan2f(float y, x);
+double atan2(double y, x);
+float  atan2f(float y, x);
 
-float64 sqrt(float64 x);
-float sqrtf(float x);
-float floorf(float x);
-float64 pow(float64 b, float64 e);
-float powf(float b, float e);
-float64 exp(float64 x);
-float expf(float x);
-float fmodf(float x, y);
-float64 fmod(float64 x, y);
+double sqrt(double x);
+float  sqrtf(float x);
+float  floorf(float x);
+double pow(double b, double e);
+float  powf(float b, float e);
+double exp(double x);
+float  expf(float x);
+double fmod(double x, y);
+float  fmodf(float x, y);
+
+double log(double x);
+float  logf(float x);
+double log10(double x);
+float  log10f(float x);
+double log2(double x);
+float  log2f(float x);
 
 
 
@@ -80,6 +87,11 @@ float min_axis(vec3 v)  return min(v.x, min(v.y, v.z));
 float max_axis(vec3 v)  return max(v.x, max(v.y, v.z));
 int32 min_axis(ivec3 v) return min(v.x, min(v.y, v.z));
 int32 max_axis(ivec3 v) return max(v.x, max(v.y, v.z));
+
+float min_axis(vec2 v)  return min(v.x, v.y);
+float max_axis(vec2 v)  return max(v.x, v.y);
+int32 min_axis(ivec2 v) return min(v.x, v.y);
+int32 max_axis(ivec2 v) return max(v.x, v.y);
 
 
 int32 sign(float32 v) {
