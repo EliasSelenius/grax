@@ -79,82 +79,93 @@ uint64 ogl_query_result(GLuint id) {
     return params;
 }
 
+uint32[..] query_freelist;
+
+uint32 ogl_timestamp() {
+    uint32 q = 0;
+    if list_length(query_freelist) {
+        q = @(list_pop(query_freelist) as uint32*);
+    } else {
+        glGenQueries(1, *q);
+    }
+
+    glQueryCounter(q, GL_TIMESTAMP);
+    return q;
+}
+
+uint64 ogl_timestamp_result(uint32 q) {
+    uint64 res = ogl_query_result(q);
+    if query_freelist==null  query_freelist = list_create(sizeof uint32);
+    list_add(*query_freelist, *q);
+    return res;
+}
 
 const GPU_Profiler_Frame_Count = 60*3;
 
 GPU_Profiler profiler;
 
 struct GPU_Profiler {
-    Frame_Timestamps frame_timestamps;
-
     uint32 frame_index;
     GPU_Profiler_Frame[GPU_Profiler_Frame_Count] frames;
 }
 
 struct GPU_Profiler_Frame {
-    uint64[..] timestamps;
-    uint64 total_time;
+    Ogl_Trace[..] trace;
+
+    uint64 frame_time_ns;
+
+    uint64 start_timestamp_ns;
+    uint32 start_timestamp_query;
 }
 
-void profiler_begin_frame() {
-    
+struct Ogl_Trace {
+    char* procname;
+    Shader* shader;
+    uint32 vao;
+
+    uint32 timestamp_query;
+    uint64 timestamp_ns;
 }
 
-void profiler_timestamp() {
-    ogl_query_timestamp("profiler_timestamp");
-}
-
-void profiler_end_frame() {
+void append_ogl_trace(char* name) {
     GPU_Profiler_Frame* frame = profiler.frames + profiler.frame_index;
 
-    if !frame.timestamps  frame.timestamps = list_create(sizeof uint64);
-    list_clear(frame.timestamps);
 
-    uint64 base_ns = ogl_query_result(profiler.frame_timestamps.queries[0]);
-    for 1 .. profiler.frame_timestamps.timestamp_count {
-        uint64 ns = ogl_query_result(profiler.frame_timestamps.queries[it]) - base_ns;
-        // if it == 0  frame
-        list_add(*frame.timestamps, *ns);
+    if frame.trace == null  frame.trace = list_create(sizeof Ogl_Trace);
+
+    Ogl_Trace en = {};
+    en.procname = name;
+    en.shader = shader_manager.active_shader;
+    // ogl_query_timestamp(*en.timestamp_query, name);
+    en.timestamp_query = ogl_timestamp();
+
+    list_add(*frame.trace, *en);
+}
+
+void profiler_frame_begin() {
+    GPU_Profiler_Frame* frame = profiler.frames + profiler.frame_index;
+    frame.start_timestamp_query = ogl_timestamp();
+
+    list_clear(frame.trace);
+}
+
+void profiler_frame_end() {
+    GPU_Profiler_Frame* frame = profiler.frames + profiler.frame_index;
+    frame.start_timestamp_ns = ogl_timestamp_result(frame.start_timestamp_query);
+
+    for 0 .. list_length(frame.trace) {
+        Ogl_Trace* tren = *frame.trace[it];
+        tren.timestamp_ns = ogl_timestamp_result(tren.timestamp_query);
     }
 
-    if list_length(frame.timestamps) {
-        frame.total_time = @(list_last_item(frame.timestamps) as uint64*);
+    if list_length(frame.trace) {
+        Ogl_Trace* tren = list_last_item(frame.trace);
+        frame.frame_time_ns = tren.timestamp_ns - frame.start_timestamp_ns;
+    } else {
+        frame.frame_time_ns = 0;
     }
 
-    profiler.frame_timestamps.timestamp_count = 0;
     profiler.frame_index = (profiler.frame_index + 1) % GPU_Profiler_Frame_Count;
-}
-
-struct Frame_Timestamps {
-    GLuint* queries;
-    uint32 query_count;
-
-    uint32 timestamp_count;
-}
-
-// void ogl_query_timestamp(uint32* q) {
-//     if !glIsQuery(@q) {
-//         glGenQueries(1, q);
-//     }
-
-//     glQueryCounter(id, GL_TIMESTAMP);
-// }
-
-void ogl_query_timestamp(char* label) {
-
-    Frame_Timestamps* fts = *profiler.frame_timestamps;
-
-    if fts.timestamp_count == fts.query_count {
-        fts.query_count += 1;
-        fts.queries = realloc(fts.queries, fts.query_count * sizeof GLuint);
-        glGenQueries(1, fts.queries + fts.timestamp_count);
-    }
-
-    GLuint id = fts.queries[fts.timestamp_count++];
-    glQueryCounter(id, GL_TIMESTAMP);
-
-    GLsizei length = -1; // null-terminated
-    glObjectLabel(GL_QUERY, id, length, label);
 }
 
 void display_profiler(UI_Rect rect) {
@@ -166,7 +177,7 @@ void display_profiler(UI_Rect rect) {
 
     for uint32 it: 0 .. frame_count {
         let frame = profiler.frames[it];
-        uint64 ns = frame.total_time;
+        uint64 ns = frame.frame_time_ns;
         max_ns = max(ns, max_ns);
         min_ns = min(ns, min_ns);
         total_ns += ns;
@@ -193,9 +204,11 @@ void display_profiler(UI_Rect rect) {
 
     draw_rect(rect, opacity(Black, 0.8));
 
+    GPU_Profiler_Frame* hover_frame = null;
+
     for uint32 it: 0 .. frame_count {
-        let frame = profiler.frames[it];
-        uint64 ns = frame.total_time;
+        let frame = *profiler.frames[it];
+        uint64 ns = frame.frame_time_ns;
 
         // float64 s = ns / max_ns as float64;
         float s = map(ns as float, min_ns as float, max_ns as float, 0, 1);
@@ -204,6 +217,15 @@ void display_profiler(UI_Rect rect) {
         UI_Rect r1 = scale_pivot(r0, 1, s as float, 0, -1);
 
         draw_rect(r1, opacity(White, 0.9));
+
+        if hover(r0) {
+            hover_frame = frame;
+            draw_rect(r0, opacity(Yellow, 0.9));
+        }
+    }
+
+    if hover_frame {
+        
     }
 }
 
@@ -254,75 +276,130 @@ void measure_frametime() {
     // dl(app.frame_time as float32, dt_avg, Yellow);
 }
 
-struct OGL_Trace_Entry {
-    char* procname;
-    uint64 ns;
-}
 
-void append_ogl_trace(char* name) {
+void opengl_enable_tracing(void(char*) tracer) {
 
-    OGL_Trace_Entry[..] ogl_trace;
+    static void(char*) tracecall;
 
-    OGL_Trace_Entry en = {
-        procname = name
-    };
-    list_add(*ogl_trace, *en);
-}
+    static proc_glDrawTransformFeedbackStreamInstanced         _glDrawTransformFeedbackStreamInstanced;
+    static proc_glDrawElementsInstancedBaseInstance            _glDrawElementsInstancedBaseInstance;
+    static proc_glDrawArraysInstancedBaseInstance              _glDrawArraysInstancedBaseInstance;
+    static proc_glDrawTransformFeedbackStream                  _glDrawTransformFeedbackStream;
+    static proc_glDrawArraysIndirect                           _glDrawArraysIndirect;
+    static proc_glDrawElementsInstancedBaseVertex              _glDrawElementsInstancedBaseVertex;
+    static proc_glDrawTransformFeedback                        _glDrawTransformFeedback;
+    static proc_glDrawElements                                 _glDrawElements;
+    static proc_glDrawTransformFeedbackInstanced               _glDrawTransformFeedbackInstanced;
+    static proc_glDrawArrays                                   _glDrawArrays;
+    static proc_glDrawElementsInstanced                        _glDrawElementsInstanced;
+    static proc_glDrawRangeElements                            _glDrawRangeElements;
+    static proc_glDrawElementsIndirect                         _glDrawElementsIndirect;
+    static proc_glDrawArraysInstanced                          _glDrawArraysInstanced;
+    static proc_glDrawRangeElementsBaseVertex                  _glDrawRangeElementsBaseVertex;
+    static proc_glDrawElementsInstancedBaseVertexBaseInstance  _glDrawElementsInstancedBaseVertexBaseInstance;
+    static proc_glDrawElementsBaseVertex                       _glDrawElementsBaseVertex;
+    static proc_glMultiDrawArraysIndirectCount                 _glMultiDrawArraysIndirectCount;
+    static proc_glMultiDrawElementsIndirect                    _glMultiDrawElementsIndirect;
+    static proc_glMultiDrawElementsBaseVertex                  _glMultiDrawElementsBaseVertex;
+    static proc_glMultiDrawArrays                              _glMultiDrawArrays;
+    static proc_glMultiDrawElementsIndirectCount               _glMultiDrawElementsIndirectCount;
+    static proc_glMultiDrawArraysIndirect                      _glMultiDrawArraysIndirect;
+    static proc_glMultiDrawElements                            _glMultiDrawElements;
+    static proc_glDispatchComputeIndirect                      _glDispatchComputeIndirect;
+    static proc_glDispatchCompute                              _glDispatchCompute;
 
-void hijack_opengl() {
-    static proc_glDrawTransformFeedbackStreamInstanced         _glDrawTransformFeedbackStreamInstanced        = glDrawTransformFeedbackStreamInstanced;        // void(GLenum mode, GLuint id, GLuint stream, GLsizei instancecount);
-    static proc_glDrawElementsInstancedBaseInstance            _glDrawElementsInstancedBaseInstance           = glDrawElementsInstancedBaseInstance;           // void(GLenum mode, GLsizei count, GLenum _type, /*const*/ void* indices, GLsizei instancecount, GLuint baseinstance);
-    static proc_glDrawArraysInstancedBaseInstance              _glDrawArraysInstancedBaseInstance             = glDrawArraysInstancedBaseInstance;             // void(GLenum mode, GLint first, GLsizei count, GLsizei instancecount, GLuint baseinstance);
-    static proc_glDrawTransformFeedbackStream                  _glDrawTransformFeedbackStream                 = glDrawTransformFeedbackStream;                 // void(GLenum mode, GLuint id, GLuint stream);
-    static proc_glDrawArraysIndirect                           _glDrawArraysIndirect                          = glDrawArraysIndirect;                          // void(GLenum mode, /*const*/ void* indirect);
-    static proc_glDrawElementsInstancedBaseVertex              _glDrawElementsInstancedBaseVertex             = glDrawElementsInstancedBaseVertex;             // void(GLenum mode, GLsizei count, GLenum _type, /*const*/ void* indices, GLsizei instancecount, GLint basevertex);
-    static proc_glDrawTransformFeedback                        _glDrawTransformFeedback                       = glDrawTransformFeedback;                       // void(GLenum mode, GLuint id);
-    static proc_glDrawElements                                 _glDrawElements                                = glDrawElements;                                // void(GLenum mode, GLsizei count, GLenum _type, /*const*/ void* indices);
-    static proc_glDrawTransformFeedbackInstanced               _glDrawTransformFeedbackInstanced              = glDrawTransformFeedbackInstanced;              // void(GLenum mode, GLuint id, GLsizei instancecount);
-    static proc_glDrawArrays                                   _glDrawArrays                                  = glDrawArrays;                                  // void(GLenum mode, GLint first, GLsizei count);
-    static proc_glDrawElementsInstanced                        _glDrawElementsInstanced                       = glDrawElementsInstanced;                       // void(GLenum mode, GLsizei count, GLenum _type, /*const*/ void* indices, GLsizei instancecount);
-    static proc_glDrawRangeElements                            _glDrawRangeElements                           = glDrawRangeElements;                           // void(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum _type, /*const*/ void* indices);
-    static proc_glDrawElementsIndirect                         _glDrawElementsIndirect                        = glDrawElementsIndirect;                        // void(GLenum mode, GLenum _type, /*const*/ void* indirect);
-    static proc_glDrawArraysInstanced                          _glDrawArraysInstanced                         = glDrawArraysInstanced;                         // void(GLenum mode, GLint first, GLsizei count, GLsizei instancecount);
-    static proc_glDrawRangeElementsBaseVertex                  _glDrawRangeElementsBaseVertex                 = glDrawRangeElementsBaseVertex;                 // void(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum _type, /*const*/ void* indices, GLint basevertex);
-    static proc_glDrawElementsInstancedBaseVertexBaseInstance  _glDrawElementsInstancedBaseVertexBaseInstance = glDrawElementsInstancedBaseVertexBaseInstance; // void(GLenum mode, GLsizei count, GLenum _type, /*const*/ void* indices, GLsizei instancecount, GLint basevertex, GLuint baseinstance);
-    static proc_glDrawElementsBaseVertex                       _glDrawElementsBaseVertex                      = glDrawElementsBaseVertex;                      // void(GLenum mode, GLsizei count, GLenum _type, /*const*/ void* indices, GLint basevertex);
-    static proc_glMultiDrawArraysIndirectCount                 _glMultiDrawArraysIndirectCount                = glMultiDrawArraysIndirectCount;                // void(GLenum mode, /*const*/ void* indirect, GLintptr drawcount, GLsizei maxdrawcount, GLsizei stride);
-    static proc_glMultiDrawElementsIndirect                    _glMultiDrawElementsIndirect                   = glMultiDrawElementsIndirect;                   // void(GLenum mode, GLenum _type, /*const*/ void* indirect, GLsizei drawcount, GLsizei stride);
-    static proc_glMultiDrawElementsBaseVertex                  _glMultiDrawElementsBaseVertex                 = glMultiDrawElementsBaseVertex;                 // void(GLenum mode, /*const*/ GLsizei* count, GLenum _type, /*const*/ void*/*const*/* indices, GLsizei drawcount, /*const*/ GLint* basevertex);
-    static proc_glMultiDrawArrays                              _glMultiDrawArrays                             = glMultiDrawArrays;                             // void(GLenum mode, /*const*/ GLint* first, /*const*/ GLsizei* count, GLsizei drawcount);
-    static proc_glMultiDrawElementsIndirectCount               _glMultiDrawElementsIndirectCount              = glMultiDrawElementsIndirectCount;              // void(GLenum mode, GLenum _type, /*const*/ void* indirect, GLintptr drawcount, GLsizei maxdrawcount, GLsizei stride);
-    static proc_glMultiDrawArraysIndirect                      _glMultiDrawArraysIndirect                     = glMultiDrawArraysIndirect;                     // void(GLenum mode, /*const*/ void* indirect, GLsizei drawcount, GLsizei stride);
-    static proc_glMultiDrawElements                            _glMultiDrawElements                           = glMultiDrawElements;                           // void(GLenum mode, /*const*/ GLsizei* count, GLenum _type, /*const*/ void*/*const*/* indices, GLsizei drawcount);
-    static proc_glDispatchComputeIndirect                      _glDispatchComputeIndirect                     = glDispatchComputeIndirect;                     // void(GLintptr indirect);
-    static proc_glDispatchCompute                              _glDispatchCompute                             = glDispatchCompute;                             // void(GLuint num_groups_x, GLuint num_groups_y, GLuint num_groups_z);
 
-    void wrap_glDrawTransformFeedbackStreamInstanced(GLenum mode, GLuint id, GLuint stream, GLsizei instancecount)                                                                           {_glDrawTransformFeedbackStreamInstanced(mode, id, stream, instancecount);                                             append_ogl_trace("glDrawTransformFeedbackStreamInstanced");}
-    void wrap_glDrawElementsInstancedBaseInstance(GLenum mode, GLsizei count, GLenum _type, /*const*/ void* indices, GLsizei instancecount, GLuint baseinstance)                             {_glDrawElementsInstancedBaseInstance(mode, count, _type, indices, instancecount, baseinstance);                       append_ogl_trace("glDrawElementsInstancedBaseInstance");}
-    void wrap_glDrawArraysInstancedBaseInstance(GLenum mode, GLint first, GLsizei count, GLsizei instancecount, GLuint baseinstance)                                                         {_glDrawArraysInstancedBaseInstance(mode, first, count, instancecount, baseinstance);                                  append_ogl_trace("glDrawArraysInstancedBaseInstance");}
-    void wrap_glDrawTransformFeedbackStream(GLenum mode, GLuint id, GLuint stream)                                                                                                           {_glDrawTransformFeedbackStream(mode, id, stream);                                                                     append_ogl_trace("glDrawTransformFeedbackStream");}
-    void wrap_glDrawArraysIndirect(GLenum mode, /*const*/ void* indirect)                                                                                                                    {_glDrawArraysIndirect(mode, indirect);                                                                                append_ogl_trace("glDrawArraysIndirect");}
-    void wrap_glDrawElementsInstancedBaseVertex(GLenum mode, GLsizei count, GLenum _type, /*const*/ void* indices, GLsizei instancecount, GLint basevertex)                                  {_glDrawElementsInstancedBaseVertex(mode, count, _type, indices, instancecount, basevertex);                           append_ogl_trace("glDrawElementsInstancedBaseVertex");}
-    void wrap_glDrawTransformFeedback(GLenum mode, GLuint id)                                                                                                                                {_glDrawTransformFeedback(mode, id);                                                                                   append_ogl_trace("glDrawTransformFeedback");}
-    void wrap_glDrawElements(GLenum mode, GLsizei count, GLenum _type, /*const*/ void* indices)                                                                                              {_glDrawElements(mode, count, _type, indices);                                                                         append_ogl_trace("glDrawElements");}
-    void wrap_glDrawTransformFeedbackInstanced(GLenum mode, GLuint id, GLsizei instancecount)                                                                                                {_glDrawTransformFeedbackInstanced(mode, id, instancecount);                                                           append_ogl_trace("glDrawTransformFeedbackInstanced");}
-    void wrap_glDrawArrays(GLenum mode, GLint first, GLsizei count)                                                                                                                          {_glDrawArrays(mode, first, count);                                                                                    append_ogl_trace("glDrawArrays");}
-    void wrap_glDrawElementsInstanced(GLenum mode, GLsizei count, GLenum _type, /*const*/ void* indices, GLsizei instancecount)                                                              {_glDrawElementsInstanced(mode, count, _type, indices, instancecount);                                                 append_ogl_trace("glDrawElementsInstanced");}
-    void wrap_glDrawRangeElements(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum _type, /*const*/ void* indices)                                                               {_glDrawRangeElements(mode, start, end, count, _type, indices);                                                        append_ogl_trace("glDrawRangeElements");}
-    void wrap_glDrawElementsIndirect(GLenum mode, GLenum _type, /*const*/ void* indirect)                                                                                                    {_glDrawElementsIndirect(mode, _type, indirect);                                                                       append_ogl_trace("glDrawElementsIndirect");}
-    void wrap_glDrawArraysInstanced(GLenum mode, GLint first, GLsizei count, GLsizei instancecount)                                                                                          {_glDrawArraysInstanced(mode, first, count, instancecount);                                                            append_ogl_trace("glDrawArraysInstanced");}
-    void wrap_glDrawRangeElementsBaseVertex(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum _type, /*const*/ void* indices, GLint basevertex)                                   {_glDrawRangeElementsBaseVertex(mode, start, end, count, _type, indices, basevertex);                                  append_ogl_trace("glDrawRangeElementsBaseVertex");}
-    void wrap_glDrawElementsInstancedBaseVertexBaseInstance(GLenum mode, GLsizei count, GLenum _type, /*const*/ void* indices, GLsizei instancecount, GLint basevertex, GLuint baseinstance) {_glDrawElementsInstancedBaseVertexBaseInstance(mode, count, _type, indices, instancecount, basevertex, baseinstance); append_ogl_trace("glDrawElementsInstancedBaseVertexBaseInstance");}
-    void wrap_glDrawElementsBaseVertex(GLenum mode, GLsizei count, GLenum _type, /*const*/ void* indices, GLint basevertex)                                                                  {_glDrawElementsBaseVertex(mode, count, _type, indices, basevertex);                                                   append_ogl_trace("glDrawElementsBaseVertex");}
-    void wrap_glMultiDrawArraysIndirectCount(GLenum mode, /*const*/ void* indirect, GLintptr drawcount, GLsizei maxdrawcount, GLsizei stride)                                                {_glMultiDrawArraysIndirectCount(mode, indirect, drawcount, maxdrawcount, stride);                                     append_ogl_trace("glMultiDrawArraysIndirectCount");}
-    void wrap_glMultiDrawElementsIndirect(GLenum mode, GLenum _type, /*const*/ void* indirect, GLsizei drawcount, GLsizei stride)                                                            {_glMultiDrawElementsIndirect(mode, _type, indirect, drawcount, stride);                                               append_ogl_trace("glMultiDrawElementsIndirect");}
-    void wrap_glMultiDrawElementsBaseVertex(GLenum mode, /*const*/ GLsizei* count, GLenum _type, /*const*/ void*/*const*/* indices, GLsizei drawcount, /*const*/ GLint* basevertex)          {_glMultiDrawElementsBaseVertex(mode, count, _type, indices, drawcount, basevertex);                                   append_ogl_trace("glMultiDrawElementsBaseVertex");}
-    void wrap_glMultiDrawArrays(GLenum mode, /*const*/ GLint* first, /*const*/ GLsizei* count, GLsizei drawcount)                                                                            {_glMultiDrawArrays(mode, first, count, drawcount);                                                                    append_ogl_trace("glMultiDrawArrays");}
-    void wrap_glMultiDrawElementsIndirectCount(GLenum mode, GLenum _type, /*const*/ void* indirect, GLintptr drawcount, GLsizei maxdrawcount, GLsizei stride)                                {_glMultiDrawElementsIndirectCount(mode, _type, indirect, drawcount, maxdrawcount, stride);                            append_ogl_trace("glMultiDrawElementsIndirectCount");}
-    void wrap_glMultiDrawArraysIndirect(GLenum mode, /*const*/ void* indirect, GLsizei drawcount, GLsizei stride)                                                                            {_glMultiDrawArraysIndirect(mode, indirect, drawcount, stride);                                                        append_ogl_trace("glMultiDrawArraysIndirect");}
-    void wrap_glMultiDrawElements(GLenum mode, /*const*/ GLsizei* count, GLenum _type, /*const*/ void*/*const*/* indices, GLsizei drawcount)                                                 {_glMultiDrawElements(mode, count, _type, indices, drawcount);                                                         append_ogl_trace("glMultiDrawElements");}
-    void wrap_glDispatchComputeIndirect(GLintptr indirect)                                                                                                                                   {_glDispatchComputeIndirect(indirect);                                                                                 append_ogl_trace("glDispatchComputeIndirect");}
-    void wrap_glDispatchCompute(GLuint num_groups_x, GLuint num_groups_y, GLuint num_groups_z)                                                                                               {_glDispatchCompute(num_groups_x, num_groups_y, num_groups_z);                                                         append_ogl_trace("glDispatchCompute");}
+    void wrap_glDrawTransformFeedbackStreamInstanced        (GLenum mode, GLuint id, GLuint stream, GLsizei instancecount)                                                                            {_glDrawTransformFeedbackStreamInstanced(mode, id, stream, instancecount);                                             tracecall("glDrawTransformFeedbackStreamInstanced");}
+    void wrap_glDrawElementsInstancedBaseInstance           (GLenum mode, GLsizei count, GLenum _type, /*const*/ void* indices, GLsizei instancecount, GLuint baseinstance)                           {_glDrawElementsInstancedBaseInstance(mode, count, _type, indices, instancecount, baseinstance);                       tracecall("glDrawElementsInstancedBaseInstance");}
+    void wrap_glDrawArraysInstancedBaseInstance             (GLenum mode, GLint first, GLsizei count, GLsizei instancecount, GLuint baseinstance)                                                     {_glDrawArraysInstancedBaseInstance(mode, first, count, instancecount, baseinstance);                                  tracecall("glDrawArraysInstancedBaseInstance");}
+    void wrap_glDrawTransformFeedbackStream                 (GLenum mode, GLuint id, GLuint stream)                                                                                                   {_glDrawTransformFeedbackStream(mode, id, stream);                                                                     tracecall("glDrawTransformFeedbackStream");}
+    void wrap_glDrawArraysIndirect                          (GLenum mode, /*const*/ void* indirect)                                                                                                   {_glDrawArraysIndirect(mode, indirect);                                                                                tracecall("glDrawArraysIndirect");}
+    void wrap_glDrawElementsInstancedBaseVertex             (GLenum mode, GLsizei count, GLenum _type, /*const*/ void* indices, GLsizei instancecount, GLint basevertex)                              {_glDrawElementsInstancedBaseVertex(mode, count, _type, indices, instancecount, basevertex);                           tracecall("glDrawElementsInstancedBaseVertex");}
+    void wrap_glDrawTransformFeedback                       (GLenum mode, GLuint id)                                                                                                                  {_glDrawTransformFeedback(mode, id);                                                                                   tracecall("glDrawTransformFeedback");}
+    void wrap_glDrawElements                                (GLenum mode, GLsizei count, GLenum _type, /*const*/ void* indices)                                                                       {_glDrawElements(mode, count, _type, indices);                                                                         tracecall("glDrawElements");}
+    void wrap_glDrawTransformFeedbackInstanced              (GLenum mode, GLuint id, GLsizei instancecount)                                                                                           {_glDrawTransformFeedbackInstanced(mode, id, instancecount);                                                           tracecall("glDrawTransformFeedbackInstanced");}
+    void wrap_glDrawArrays                                  (GLenum mode, GLint first, GLsizei count)                                                                                                 {_glDrawArrays(mode, first, count);                                                                                    tracecall("glDrawArrays");}
+    void wrap_glDrawElementsInstanced                       (GLenum mode, GLsizei count, GLenum _type, /*const*/ void* indices, GLsizei instancecount)                                                {_glDrawElementsInstanced(mode, count, _type, indices, instancecount);                                                 tracecall("glDrawElementsInstanced");}
+    void wrap_glDrawRangeElements                           (GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum _type, /*const*/ void* indices)                                             {_glDrawRangeElements(mode, start, end, count, _type, indices);                                                        tracecall("glDrawRangeElements");}
+    void wrap_glDrawElementsIndirect                        (GLenum mode, GLenum _type, /*const*/ void* indirect)                                                                                     {_glDrawElementsIndirect(mode, _type, indirect);                                                                       tracecall("glDrawElementsIndirect");}
+    void wrap_glDrawArraysInstanced                         (GLenum mode, GLint first, GLsizei count, GLsizei instancecount)                                                                          {_glDrawArraysInstanced(mode, first, count, instancecount);                                                            tracecall("glDrawArraysInstanced");}
+    void wrap_glDrawRangeElementsBaseVertex                 (GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum _type, /*const*/ void* indices, GLint basevertex)                           {_glDrawRangeElementsBaseVertex(mode, start, end, count, _type, indices, basevertex);                                  tracecall("glDrawRangeElementsBaseVertex");}
+    void wrap_glDrawElementsInstancedBaseVertexBaseInstance (GLenum mode, GLsizei count, GLenum _type, /*const*/ void* indices, GLsizei instancecount, GLint basevertex, GLuint baseinstance)         {_glDrawElementsInstancedBaseVertexBaseInstance(mode, count, _type, indices, instancecount, basevertex, baseinstance); tracecall("glDrawElementsInstancedBaseVertexBaseInstance");}
+    void wrap_glDrawElementsBaseVertex                      (GLenum mode, GLsizei count, GLenum _type, /*const*/ void* indices, GLint basevertex)                                                     {_glDrawElementsBaseVertex(mode, count, _type, indices, basevertex);                                                   tracecall("glDrawElementsBaseVertex");}
+    void wrap_glMultiDrawArraysIndirectCount                (GLenum mode, /*const*/ void* indirect, GLintptr drawcount, GLsizei maxdrawcount, GLsizei stride)                                         {_glMultiDrawArraysIndirectCount(mode, indirect, drawcount, maxdrawcount, stride);                                     tracecall("glMultiDrawArraysIndirectCount");}
+    void wrap_glMultiDrawElementsIndirect                   (GLenum mode, GLenum _type, /*const*/ void* indirect, GLsizei drawcount, GLsizei stride)                                                  {_glMultiDrawElementsIndirect(mode, _type, indirect, drawcount, stride);                                               tracecall("glMultiDrawElementsIndirect");}
+    void wrap_glMultiDrawElementsBaseVertex                 (GLenum mode, /*const*/ GLsizei* count, GLenum _type, /*const*/ void*/*const*/* indices, GLsizei drawcount, /*const*/ GLint* basevertex)  {_glMultiDrawElementsBaseVertex(mode, count, _type, indices, drawcount, basevertex);                                   tracecall("glMultiDrawElementsBaseVertex");}
+    void wrap_glMultiDrawArrays                             (GLenum mode, /*const*/ GLint* first, /*const*/ GLsizei* count, GLsizei drawcount)                                                        {_glMultiDrawArrays(mode, first, count, drawcount);                                                                    tracecall("glMultiDrawArrays");}
+    void wrap_glMultiDrawElementsIndirectCount              (GLenum mode, GLenum _type, /*const*/ void* indirect, GLintptr drawcount, GLsizei maxdrawcount, GLsizei stride)                           {_glMultiDrawElementsIndirectCount(mode, _type, indirect, drawcount, maxdrawcount, stride);                            tracecall("glMultiDrawElementsIndirectCount");}
+    void wrap_glMultiDrawArraysIndirect                     (GLenum mode, /*const*/ void* indirect, GLsizei drawcount, GLsizei stride)                                                                {_glMultiDrawArraysIndirect(mode, indirect, drawcount, stride);                                                        tracecall("glMultiDrawArraysIndirect");}
+    void wrap_glMultiDrawElements                           (GLenum mode, /*const*/ GLsizei* count, GLenum _type, /*const*/ void*/*const*/* indices, GLsizei drawcount)                               {_glMultiDrawElements(mode, count, _type, indices, drawcount);                                                         tracecall("glMultiDrawElements");}
+    void wrap_glDispatchComputeIndirect                     (GLintptr indirect)                                                                                                                       {_glDispatchComputeIndirect(indirect);                                                                                 tracecall("glDispatchComputeIndirect");}
+    void wrap_glDispatchCompute                             (GLuint num_groups_x, GLuint num_groups_y, GLuint num_groups_z)                                                                           {_glDispatchCompute(num_groups_x, num_groups_y, num_groups_z);                                                         tracecall("glDispatchCompute");}
+
+    if tracer == null {
+        tracecall = null;
+
+        // Disable tracing, assigning the real opengl procs back to public facing api
+        glDrawTransformFeedbackStreamInstanced        = _glDrawTransformFeedbackStreamInstanced;
+        glDrawElementsInstancedBaseInstance           = _glDrawElementsInstancedBaseInstance;
+        glDrawArraysInstancedBaseInstance             = _glDrawArraysInstancedBaseInstance;
+        glDrawTransformFeedbackStream                 = _glDrawTransformFeedbackStream;
+        glDrawArraysIndirect                          = _glDrawArraysIndirect;
+        glDrawElementsInstancedBaseVertex             = _glDrawElementsInstancedBaseVertex;
+        glDrawTransformFeedback                       = _glDrawTransformFeedback;
+        glDrawElements                                = _glDrawElements;
+        glDrawTransformFeedbackInstanced              = _glDrawTransformFeedbackInstanced;
+        glDrawArrays                                  = _glDrawArrays;
+        glDrawElementsInstanced                       = _glDrawElementsInstanced;
+        glDrawRangeElements                           = _glDrawRangeElements;
+        glDrawElementsIndirect                        = _glDrawElementsIndirect;
+        glDrawArraysInstanced                         = _glDrawArraysInstanced;
+        glDrawRangeElementsBaseVertex                 = _glDrawRangeElementsBaseVertex;
+        glDrawElementsInstancedBaseVertexBaseInstance = _glDrawElementsInstancedBaseVertexBaseInstance;
+        glDrawElementsBaseVertex                      = _glDrawElementsBaseVertex;
+        glMultiDrawArraysIndirectCount                = _glMultiDrawArraysIndirectCount;
+        glMultiDrawElementsIndirect                   = _glMultiDrawElementsIndirect;
+        glMultiDrawElementsBaseVertex                 = _glMultiDrawElementsBaseVertex;
+        glMultiDrawArrays                             = _glMultiDrawArrays;
+        glMultiDrawElementsIndirectCount              = _glMultiDrawElementsIndirectCount;
+        glMultiDrawArraysIndirect                     = _glMultiDrawArraysIndirect;
+        glMultiDrawElements                           = _glMultiDrawElements;
+        glDispatchComputeIndirect                     = _glDispatchComputeIndirect;
+        glDispatchCompute                             = _glDispatchCompute;
+
+        return;
+    }
+
+    if tracecall == null {
+        _glDrawTransformFeedbackStreamInstanced        = glDrawTransformFeedbackStreamInstanced;
+        _glDrawElementsInstancedBaseInstance           = glDrawElementsInstancedBaseInstance;
+        _glDrawArraysInstancedBaseInstance             = glDrawArraysInstancedBaseInstance;
+        _glDrawTransformFeedbackStream                 = glDrawTransformFeedbackStream;
+        _glDrawArraysIndirect                          = glDrawArraysIndirect;
+        _glDrawElementsInstancedBaseVertex             = glDrawElementsInstancedBaseVertex;
+        _glDrawTransformFeedback                       = glDrawTransformFeedback;
+        _glDrawElements                                = glDrawElements;
+        _glDrawTransformFeedbackInstanced              = glDrawTransformFeedbackInstanced;
+        _glDrawArrays                                  = glDrawArrays;
+        _glDrawElementsInstanced                       = glDrawElementsInstanced;
+        _glDrawRangeElements                           = glDrawRangeElements;
+        _glDrawElementsIndirect                        = glDrawElementsIndirect;
+        _glDrawArraysInstanced                         = glDrawArraysInstanced;
+        _glDrawRangeElementsBaseVertex                 = glDrawRangeElementsBaseVertex;
+        _glDrawElementsInstancedBaseVertexBaseInstance = glDrawElementsInstancedBaseVertexBaseInstance;
+        _glDrawElementsBaseVertex                      = glDrawElementsBaseVertex;
+        _glMultiDrawArraysIndirectCount                = glMultiDrawArraysIndirectCount;
+        _glMultiDrawElementsIndirect                   = glMultiDrawElementsIndirect;
+        _glMultiDrawElementsBaseVertex                 = glMultiDrawElementsBaseVertex;
+        _glMultiDrawArrays                             = glMultiDrawArrays;
+        _glMultiDrawElementsIndirectCount              = glMultiDrawElementsIndirectCount;
+        _glMultiDrawArraysIndirect                     = glMultiDrawArraysIndirect;
+        _glMultiDrawElements                           = glMultiDrawElements;
+        _glDispatchComputeIndirect                     = glDispatchComputeIndirect;
+        _glDispatchCompute                             = glDispatchCompute;
+    }
+
+    tracecall = tracer;
 
     glDrawTransformFeedbackStreamInstanced         = wrap_glDrawTransformFeedbackStreamInstanced;
     glDrawElementsInstancedBaseInstance            = wrap_glDrawElementsInstancedBaseInstance;

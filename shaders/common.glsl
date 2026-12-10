@@ -407,13 +407,13 @@ struct Draw_Elements_Indirect_Command {
     uint base_instance;   // gl_InstanceID is unaffected by this. It only controls per instance attributes
 };
 
-
 uint z_order_index(uint x, uint y, uint z) {
     uint morton = 0;
-    for (uint i = 0; i < 32; i++) {  // Enough for most practical sizes
-        morton |= ((x & (1 << i)) << (2 * i)) |
-                  ((y & (1 << i)) << (2 * i + 1)) |
-                  ((z & (1 << i)) << (2 * i + 2));
+    for (uint i = 0; i < 32; i++) {
+        uint m = 1 << i;
+        morton |= (x&m) << (2 * i + 0);
+        morton |= (y&m) << (2 * i + 1);
+        morton |= (z&m) << (2 * i + 2);
     }
     return morton;
 }

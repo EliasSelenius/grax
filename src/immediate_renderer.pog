@@ -158,7 +158,7 @@ void add_quad(Trianglebatch* tb, vec2 pos, prev_pos, size, uv_offset, uv_scale, 
 
 
 
-void draw_glyph(RenderLayer* layer, vec2 pos, float32 size, char c, Color color) {
+void draw_glyph(RenderLayer* layer, vec2 pos, float size, char c, Color color) {
     uint32 index = c - ' ';
 
     float col = index % 14;
@@ -170,51 +170,28 @@ void draw_glyph(RenderLayer* layer, vec2 pos, float32 size, char c, Color color)
     add_quad(*layer.text, pos, vsize, uv, uv_scale, color);
 }
 
-vec2 draw_text(RenderLayer* layer, vec2 pos, float32 size, string text, Color color) {
-    float32 start = pos.x;
+vec2 draw_text(RenderLayer* layer, vec2 pos, float size, string text, Color color) {
+    float start = pos.x;
     for i : 0 .. text.length {
         char c = text.chars[i];
 
-        if c == '\n' {
-            pos.x = start;
-            pos.y -= size;
-            continue;
-        }
-
-        if c != ' ' draw_glyph(layer, pos, size, c, color);
-        if c == '\t' {
-            pos.x += 4.0 * size * 0.5;
-        } else {
+        switch c {
+        case '\n': pos = {start, pos.y - size}; break;
+        case ' ' : pos.x += size * 0.5;         break;
+        case '\t': pos.x += size * 0.5 * 4.0;   break;
+        default:
+            draw_glyph(layer, pos, size, c, color);
             pos.x += size * 0.5;
+            break;
         }
     }
 
     return pos;
 }
 
-vec2 draw_text(RenderLayer* layer, vec2 pos, float32 size, char* text, Color color) {
-    float32 start = pos.x;
+vec2 draw_text(RenderLayer* layer, vec2 pos, float size, char* text, Color color)
+    return draw_text(layer, pos, size, make_string(text), color);
 
-    while @text {
-        switch @text {
-            case '\n':
-                pos.x = start;
-                pos.y -= size;
-                break;
-            default:
-                draw_glyph(layer, pos, size, @text, color);
-            case ' ':
-                pos.x += size * 0.5;
-                break;
-            case '\t':
-                pos.x += 4.0 * size * 0.5;
-                break;
-        }
-        text++;
-    }
-
-    return pos;
-}
 
 // TODO: this is named oddly, its just right justifying it.
 vec2 draw_text_backwards(RenderLayer* layer, vec2 pos, float32 size, string text, Color color) {
@@ -450,6 +427,13 @@ void draw_text(UI_Rect r, float32 nc_x, nc_y, height, string txt, Color color) {
     // draw_text(center_text(rect_txt, height, txt), height, txt, color);
 }
 
+void draw_text(UI_Rect r, string txt, Color c) {
+    // draw_text(r, -1, 1, r.size.y, txt, c);
+    draw_text_centered(r, r.size.y, txt, c);
+}
+
+
+
 // enum TextWrap {
 //     expand;
 //     wrap_to_new_line;
@@ -461,9 +445,12 @@ void draw_text(UI_Rect r, float32 nc_x, nc_y, height, string txt, Color color) {
 
 
 void update_rect(UI_Rect* rect) {
+
+    if !cursor_enabled() return;
+
     float px = 2.0 / app.window_height;
 
-    set_cursor(Cursors.cursor_arrow);
+    // set_cursor(Cursors.cursor_arrow);
     // set_cursor(Cursors.cursor_ibeam);
     // set_cursor(Cursors.cursor_crosshair);
     // set_cursor(Cursors.cursor_hand);
@@ -472,20 +459,20 @@ void update_rect(UI_Rect* rect) {
 
 
     vec2 p = Input.mouse_pos_prev;
-    bool h = hover(pad(@rect, 10.0*px), p);
-    if hover(@rect, p) and !h {
-        set_cursor(Cursors.cursor_crosshair);
+    if hover(@rect, p) {
+        bool hover_inner = hover(pad(@rect, 30.0*px), p);
+        if hover_inner {
+            set_cursor(Cursors.cursor_hand);
+            if mouse_down(MouseButton.Left) rect.center = rect.center + Input.mouse_delta;
+        } else {
+            set_cursor(Cursors.cursor_crosshair);
 
-        if mouse_down(MouseButton.Left) {
-            vec2 i = make_vec(sign(rect.center - p));
-            let s = vec2_one - Input.mouse_delta * i;
-            @rect = scale_pivot(@rect, s.x, s.y, i.x, i.y);
+            if mouse_down(MouseButton.Left) {
+                vec2 i = make_vec(sign(rect.center - p));
+                let s = vec2_one - Input.mouse_delta * i;
+                @rect = scale_pivot(@rect, s.x, s.y, i.x, i.y);
+            }
         }
-    }
-
-    if h and mouse_down(MouseButton.Left) {
-        rect.center = rect.center + Input.mouse_delta;
-        set_cursor(Cursors.cursor_hand);
     }
 }
 
@@ -509,6 +496,7 @@ vec2 float_slider(vec2 pos, float height, float* value) {
 
     if current_value == null {
         if hover(rect, Input.mouse_pos) {
+            set_cursor(Cursors.cursor_hand);
             opa = 0.5;
             if holding   current_value = value;
         }
@@ -516,12 +504,12 @@ vec2 float_slider(vec2 pos, float height, float* value) {
 
     if holding == false {
         current_value = null;
-        enable_cursor();
+        // enable_cursor();
     }
 
     if current_value == value {
         opa = 0.3;
-        disable_cursor();
+        // disable_cursor();
         @value += Input.mouse_delta.x;
     }
 

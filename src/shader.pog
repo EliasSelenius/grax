@@ -551,31 +551,112 @@ void shader_introspect(Shader* program) {
     }
 }
 
+struct UI_Layout {
+    UI_Rect rect;
+    vec2 advance;
+    float row_height;
+}
+
+UI_Layout begin_layout(UI_Rect rect) {
+    return {rect};
+}
+
+void layout_rowbreak(UI_Layout* lo) {
+    lo.advance.y += lo.row_height;
+    lo.advance.x = 0;
+    lo.row_height = 0;
+}
+
+UI_Rect layout_row(UI_Layout* lo, float height) {
+    layout_rowbreak(lo);
+
+    UI_Rect r = {
+        lo.rect.center + {0.0, lo.rect.size.y*0.5 - lo.advance.y - height*0.5},
+        {lo.rect.size.x, height}
+    };
+
+    lo.advance.y += height;
+
+    return r;
+}
+
+// TODO: overflow behavior: ignore, wrap, clip, expand
+UI_Rect layout_rect(UI_Layout* lo, vec2 size) {
+    if lo.advance.x + size.x > lo.rect.size.x {
+        layout_rowbreak(lo);
+    }
+
+    vec2 pos = point(lo.rect, -1, 1) + {lo.advance.x, -lo.advance.y} + (size*0.5)*make_vec(1,-1);
+
+    lo.row_height = max(lo.row_height, size.y);
+    lo.advance.x  += size.x;
+
+    return {pos, size};
+}
+
+bool left_click(UI_Rect rect)  return hover(rect) and mouse_pressed(MouseButton.Left);
+bool right_click(UI_Rect rect) return hover(rect) and mouse_pressed(MouseButton.Right);
+
 void draw_ui_shader() {
     static int32 shader_index = 0;
 
     uint32 shader_count = list_length(shader_manager.shaders);
 
-    if key_down(Key.left_control) {
-        if key_pressed(Key.page_up) {
-            shader_index = (shader_count+shader_index+1) % shader_count;
-        } else if key_pressed(Key.page_down) {
-            shader_index = (shader_count+shader_index-1) % shader_count;
-        }
-    }
+    float gh  = 0.035;
+    float gh2 = gh*2.0;
 
-    Shader* shader = shader_manager.shaders[shader_index];
-
-    float text_size  = 0.035;
     Color color_text = LightGray;
     Color color_bkg  = opacity(Black, 1.0);
 
     UI_Rect rect_window = rect_pp(app.bottom_left, app.top_right);
 
-    draw_text(rect_window, -1, 1, text_size*2.0, shader.name, color_text);
+    let lo = begin_layout(rect_window);
+    string X = make_string("X");
+    UI_Rect rect_exit = layout_rect(*lo, text_size(X, gh2));
+    draw_text(rect_exit, X, color_text);
+
+    if left_click(rect_exit) {
+        app.profiler_graph = false;
+    }
 
 
-    float left = app.left + text_size;
+    for 0 .. shader_count {
+        Shader* shader = shader_manager.shaders[it];
+        string display_name = shader.name;
+        string ext;
+        decompose_path(display_name, null, *display_name, *ext);
+
+        UI_Rect rect = layout_rect(*lo, text_size(display_name, gh2));
+
+        float opa = 0.3;
+
+        if hover(rect)  opa = 1.0;
+        if left_click(rect) shader_index = it;
+
+        Color color = color_text;
+        if shader_index == it {
+            color = Yellow;
+        }
+
+        draw_rect(rect, opacity(Black, opa));
+        draw_text(pad(rect, gh2*0.1), display_name, color);
+        // draw_text(scale(rect, 0.9), display_name, color);
+    }
+
+    if key_down(Key.left_control) {
+        if key_pressed(Key.page_up) {
+            shader_index = (shader_count+shader_index-1) % shader_count;
+        } else if key_pressed(Key.page_down) {
+            shader_index = (shader_count+shader_index+1) % shader_count;
+        }
+    }
+
+    Shader* shader = shader_manager.shaders[shader_index];
+
+    draw_text(layout_row(*lo, gh2), -1, 0, gh2, shader.name, color_text);
+
+
+    float left = app.left + gh;
     vec2 start_cursor = {left, 0.5};
     vec2 cursor = start_cursor;
     float extent = start_cursor.x;
@@ -589,34 +670,46 @@ void draw_ui_shader() {
         glsl_Type glsl_type = uni.ogl_type as glsl_Type;
 
         if uni.block_index != -1 {
-            cursor = draw_text(cursor, text_size, "block_index:", color_text);
-            cursor = draw_text(cursor, text_size, to_string(uni.block_index), color_text);
+            cursor = draw_text(cursor, gh, "block_index:", color_text);
+            cursor = draw_text(cursor, gh, to_string(uni.block_index), color_text);
         } else {
-            cursor = draw_text(cursor, text_size, "location:", color_text);
-            cursor = draw_text(cursor, text_size, to_string(uni.location), color_text);
+            cursor = draw_text(cursor, gh, "location:", color_text);
+            cursor = draw_text(cursor, gh, to_string(uni.location), color_text);
         }
-        cursor.x += text_size*0.5;
+        cursor.x += gh*0.5;
 
         char* type_name = glsl_type_name(glsl_type);
         if type_name; else type_name = "null";
-        cursor = draw_text(cursor, text_size, type_name, Purple);
-        cursor = draw_text(cursor, text_size, " ", color_text);
-        cursor = draw_text(cursor, text_size, uni.name,  color_text);
+        cursor = draw_text(cursor, gh, type_name, Purple);
+        cursor = draw_text(cursor, gh, " ", color_text);
+        cursor = draw_text(cursor, gh, uni.name,  color_text);
 
         if uni.location != -1 {
-            cursor = draw_text(cursor, text_size, " = ", color_text);
-            // void* value = get_uniform(shader, uni.location, glsl_type);
+            cursor = draw_text(cursor, gh, " =", color_text);
             get_uniform(shader, uni.location, glsl_type, uni.value_ptr);
 
-            if glsl_type == .float {
+            glsl_Type_Info info = decompose_glsl_type(glsl_type);
+
+            if info.component_type == .float {
                 float* fl = uni.value_ptr;
-                cursor = float_slider(cursor, text_size, fl);
+                for 0 .. info.component_count {
+                    cursor.x += gh*0.5;
+                    cursor = float_slider(cursor, gh, fl + it);
+                }
+
+                ogl_set_uniform(shader.gl_handle, uni.location, glsl_type, uni.value_ptr);
+
+
+                // glProgramUniform1fv(shader.gl_handle, uni.location, info.component_count, fl);
+
+
                 // @fl = clamp01(@fl);
                 // glUniform1f(uni.location, @fl);
-                glProgramUniform1f(shader.gl_handle, uni.location, @fl);
+                // glProgramUniform1f(shader.gl_handle, uni.location, @fl);
             } else {
                 string value_str = glsl_value_string(glsl_type, uni.value_ptr);
-                cursor = draw_text(cursor, text_size, value_str, White);
+                cursor.x += gh*0.5;
+                cursor = draw_text(cursor, gh, value_str, White);
             }
         }
 
@@ -630,8 +723,8 @@ void draw_ui_shader() {
         if uni.atomic_counter_buffer_index != -1  {sb_append(sb, " atomic_counter_buffer_index:"); sb_append(sb, uni.atomic_counter_buffer_index);}
         // if uni.location != -1                     {sb_append(sb, " location:");                    sb_append(sb, uni.location);}
 
-        cursor = draw_text(cursor, text_size, to_string(sb), color_text);
-        cursor = draw_text(cursor, text_size, "\n", color_text);
+        cursor = draw_text(cursor, gh, to_string(sb), color_text);
+        cursor = draw_text(cursor, gh, "\n", color_text);
 
         extent = max(cursor.x, extent);
         cursor.x = left;
@@ -640,17 +733,17 @@ void draw_ui_shader() {
     Color bkg_color(UI_Rect rect) {
         Color hov = opacity(Black, 0.8);
         Color off = opacity(Black, 0.3);
-        return hover(rect, Input.mouse_pos) ? hov : off;
+        return hover(rect) ? hov : off;
     }
 
-    vec2 ofs = {-text_size*0.5, text_size}*0.5;
+    vec2 ofs = {-gh*0.5, gh}*0.5;
     UI_Rect rect_bkg = rect_pp(start_cursor + ofs, make_vec(extent, cursor.y) + ofs);
     draw_rect(rect_bkg, bkg_color(rect_bkg));
 
     if shader.log_program.chars {
-        cursor.y -= text_size;
+        cursor.y -= gh;
         start_cursor = cursor;
-        cursor = draw_text(cursor, text_size, shader.log_program, color_text);
+        cursor = draw_text(cursor, gh, shader.log_program, color_text);
 
         UI_Rect rect_log = rect_pp(start_cursor + ofs, make_vec(extent, cursor.y) + ofs);
         draw_rect(rect_log, bkg_color(rect_log));
@@ -666,16 +759,16 @@ void draw_ui_shader() {
     //     GLenum severity;
     // }
 
-    cursor.y -= text_size;
+    cursor.y -= gh;
 
     static float ogl_log_scroll;
     ogl_log_scroll += Input.mouse_scroll;
 
-    for 0 .. list_length(opengl_log) {
+    if false for 0 .. list_length(opengl_log) {
         let entry = opengl_log[it];
         start_cursor = cursor;
-        cursor = draw_text(cursor, text_size, entry.message, color_text);
-        cursor.y -= text_size;
+        cursor = draw_text(cursor, gh, entry.message, color_text);
+        cursor.y -= gh;
 
         UI_Rect rect_entry = rect_pp(start_cursor + ofs, make_vec(cursor.x, cursor.y) + ofs);
         draw_rect(rect_entry, bkg_color(rect_entry));
@@ -1057,6 +1150,150 @@ void set_uniform(char* name, mat4 value) glUniformMatrix4fv(ogl_uniloc(name), 1,
 // type proc_glProgramUniformMatrix4x2fv = void(GLuint /*program*/, GLint /*location*/, GLsizei /*count*/, GLboolean /*transpose*/, /*const*/ GLfloat* /*value*/);
 // type proc_glProgramUniformMatrix4x3dv = void(GLuint /*program*/, GLint /*location*/, GLsizei /*count*/, GLboolean /*transpose*/, /*const*/ GLdouble* /*value*/);
 // type proc_glProgramUniformMatrix4x3fv = void(GLuint /*program*/, GLint /*location*/, GLsizei /*count*/, GLboolean /*transpose*/, /*const*/ GLfloat* /*value*/);
+
+// glProgramUniform1d         (p, l, GLdouble v0);
+// glProgramUniform2d         (p, l, GLdouble v0, GLdouble v1);
+// glProgramUniform3d         (p, l, GLdouble v0, GLdouble v1, GLdouble v2);
+// glProgramUniform4d         (p, l, GLdouble v0, GLdouble v1, GLdouble v2, GLdouble v3);
+// glProgramUniform1f         (p, l, GLfloat v0);
+// glProgramUniform2f         (p, l, GLfloat v0, GLfloat v1);
+// glProgramUniform3f         (p, l, GLfloat v0, GLfloat v1, GLfloat v2);
+// glProgramUniform4f         (p, l, GLfloat v0, GLfloat v1, GLfloat v2, GLfloat v3);
+// glProgramUniform1i         (p, l, GLint v0);
+// glProgramUniform2i         (p, l, GLint v0, GLint v1);
+// glProgramUniform3i         (p, l, GLint v0, GLint v1, GLint v2);
+// glProgramUniform4i         (p, l, GLint v0, GLint v1, GLint v2, GLint v3);
+// glProgramUniform1ui        (p, l, GLuint v0);
+// glProgramUniform2ui        (p, l, GLuint v0, GLuint v1);
+// glProgramUniform3ui        (p, l, GLuint v0, GLuint v1, GLuint v2);
+// glProgramUniform4ui        (p, l, GLuint v0, GLuint v1, GLuint v2, GLuint v3);
+
+// glProgramUniform1dv         (p, l, int count, double* v0);
+// glProgramUniform2dv         (p, l, int count, double* v0);
+// glProgramUniform3dv         (p, l, int count, double* v0);
+// glProgramUniform4dv         (p, l, int count, double* v0);
+// glProgramUniform1fv         (p, l, int count, float* v0);
+// glProgramUniform2fv         (p, l, int count, float* v0);
+// glProgramUniform3fv         (p, l, int count, float* v0);
+// glProgramUniform4fv         (p, l, int count, float* v0);
+// glProgramUniform1iv         (p, l, int count, int* v0);
+// glProgramUniform2iv         (p, l, int count, int* v0);
+// glProgramUniform3iv         (p, l, int count, int* v0);
+// glProgramUniform4iv         (p, l, int count, int* v0);
+// glProgramUniform1uiv        (p, l, int count, uint* v0);
+// glProgramUniform2uiv        (p, l, int count, uint* v0);
+// glProgramUniform3uiv        (p, l, int count, uint* v0);
+// glProgramUniform4uiv        (p, l, int count, uint* v0);
+
+// glProgramUniformMatrix2dv  (p, l, GLsizei count, GLboolean transpose, GLdouble* value);
+// glProgramUniformMatrix2fv  (p, l, GLsizei count, GLboolean transpose, GLfloat* value);
+// glProgramUniformMatrix2x3dv(p, l, GLsizei count, GLboolean transpose, GLdouble* value);
+// glProgramUniformMatrix2x3fv(p, l, GLsizei count, GLboolean transpose, GLfloat* value);
+// glProgramUniformMatrix2x4dv(p, l, GLsizei count, GLboolean transpose, GLdouble* value);
+// glProgramUniformMatrix2x4fv(p, l, GLsizei count, GLboolean transpose, GLfloat* value);
+// glProgramUniformMatrix3dv  (p, l, GLsizei count, GLboolean transpose, GLdouble* value);
+// glProgramUniformMatrix3fv  (p, l, GLsizei count, GLboolean transpose, GLfloat* value);
+// glProgramUniformMatrix3x2dv(p, l, GLsizei count, GLboolean transpose, GLdouble* value);
+// glProgramUniformMatrix3x2fv(p, l, GLsizei count, GLboolean transpose, GLfloat* value);
+// glProgramUniformMatrix3x4dv(p, l, GLsizei count, GLboolean transpose, GLdouble* value);
+// glProgramUniformMatrix3x4fv(p, l, GLsizei count, GLboolean transpose, GLfloat* value);
+// glProgramUniformMatrix4dv  (p, l, GLsizei count, GLboolean transpose, GLdouble* value);
+// glProgramUniformMatrix4fv  (p, l, GLsizei count, GLboolean transpose, GLfloat* value);
+// glProgramUniformMatrix4x2dv(p, l, GLsizei count, GLboolean transpose, GLdouble* value);
+// glProgramUniformMatrix4x2fv(p, l, GLsizei count, GLboolean transpose, GLfloat* value);
+// glProgramUniformMatrix4x3dv(p, l, GLsizei count, GLboolean transpose, GLdouble* value);
+// glProgramUniformMatrix4x3fv(p, l, GLsizei count, GLboolean transpose, GLfloat* value);
+
+void ogl_set_uniform(uint program, int location, glsl_Type ty, void* value_ptr) {
+    uint p = program;
+    int  l = location;
+
+    float*  f = value_ptr;
+    double* d = value_ptr;
+    int*    i = value_ptr;
+    uint*   u = value_ptr;
+
+    switch (ty) {
+        case .float:    glProgramUniform1f (p, l, f[0]);                   break;
+        case .vec2:     glProgramUniform2f (p, l, f[0], f[1]);             break;
+        case .vec3:     glProgramUniform3f (p, l, f[0], f[1], f[2]);       break;
+        case .vec4:     glProgramUniform4f (p, l, f[0], f[1], f[2], f[3]); break;
+        case .double:   glProgramUniform1d (p, l, d[0]);                   break;
+        case .dvec2:    glProgramUniform2d (p, l, d[0], d[1]);             break;
+        case .dvec3:    glProgramUniform3d (p, l, d[0], d[1], d[2]);       break;
+        case .dvec4:    glProgramUniform4d (p, l, d[0], d[1], d[2], d[3]); break;
+        case .int:      glProgramUniform1i (p, l, i[0]);                   break;
+        case .ivec2:    glProgramUniform2i (p, l, i[0], i[1]);             break;
+        case .ivec3:    glProgramUniform3i (p, l, i[0], i[1], i[2]);       break;
+        case .ivec4:    glProgramUniform4i (p, l, i[0], i[1], i[2], i[3]); break;
+        case .uint:     glProgramUniform1ui(p, l, u[0]);                   break;
+        case .uvec2:    glProgramUniform2ui(p, l, u[0], u[1]);             break;
+        case .uvec3:    glProgramUniform3ui(p, l, u[0], u[1], u[2]);       break;
+        case .uvec4:    glProgramUniform4ui(p, l, u[0], u[1], u[2], u[3]); break;
+        case .bool:                 break;
+        case .bvec2:                break;
+        case .bvec3:                break;
+        case .bvec4:                break;
+        case .mat2:                 break;
+        case .mat3:                 break;
+        case .mat4:                 break;
+        case .mat2x3:               break;
+        case .mat2x4:               break;
+        case .mat3x2:               break;
+        case .mat3x4:               break;
+        case .mat4x2:               break;
+        case .mat4x3:               break;
+        case .dmat2:                break;
+        case .dmat3:                break;
+        case .dmat4:                break;
+        case .dmat2x3:              break;
+        case .dmat2x4:              break;
+        case .dmat3x2:              break;
+        case .dmat3x4:              break;
+        case .dmat4x2:              break;
+        case .dmat4x3:              break;
+        case .sampler1D:            break;
+        case .sampler2D:            break;
+        case .sampler3D:            break;
+        case .samplerCube:          break;
+        case .sampler1DShadow:      break;
+        case .sampler2DShadow:      break;
+        case .sampler1DArray:       break;
+        case .sampler2DArray:       break;
+        case .sampler1DArrayShadow: break;
+        case .sampler2DArrayShadow: break;
+        case .sampler2DMS:          break;
+        case .sampler2DMSArray:     break;
+        case .samplerCubeShadow:    break;
+        case .samplerBuffer:        break;
+        case .sampler2DRect:        break;
+        case .sampler2DRectShadow:  break;
+        case .isampler1D:           break;
+        case .isampler2D:           break;
+        case .isampler3D:           break;
+        case .isamplerCube:         break;
+        case .isampler1DArray:      break;
+        case .isampler2DArray:      break;
+        case .isampler2DMS:         break;
+        case .isampler2DMSArray:    break;
+        case .isamplerBuffer:       break;
+        case .isampler2DRect:       break;
+        case .usampler1D:           break;
+        case .usampler2D:           break;
+        case .usampler3D:           break;
+        case .usamplerCube:         break;
+        case .usampler1DArray:      break;
+        case .usampler2DArray:      break;
+        case .usampler2DMS:         break;
+        case .usampler2DMSArray:    break;
+        case .usamplerBuffer:       break;
+        case .usampler2DRect:       break;
+
+        default: break;
+    }
+
+}
+
 
 struct glsl_Type_Info {
     glsl_Type component_type;

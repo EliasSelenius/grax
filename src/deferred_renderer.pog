@@ -229,12 +229,14 @@ void invoke_hdr2ldr(Framebuffer* fbo, uint32 hdr_texture) {
     draw_screen_quad();
 }
 
-void dualkawase_blur(uint32 texture, iterations) {
-    dualkawase_blur(texture, texture, iterations);
+void dualkawase_blur(uint32 texture, float blur_amount) {
+    dualkawase_blur(texture, texture, blur_amount);
 }
 
-void dualkawase_blur(uint32 dst_texture, src_texture, iterations) {
-    if iterations == 0 return;
+void dualkawase_blur(uint32 dst_texture, src_texture, float blur_amount) {
+    if blur_amount == 0.0 return;
+
+    blur_amount = clamp01(blur_amount);
 
     ivec2 local_size = {16,16};
     ivec2 dst_size = ogl_texture_size(dst_texture, 0);
@@ -247,8 +249,18 @@ void dualkawase_blur(uint32 dst_texture, src_texture, iterations) {
     bool reinit = !equals(dst_size, resolution);
     resolution = dst_size;
 
-    uint32 max_iterations = log2f(min_axis(dst_size) as float) as uint32;
-    iterations = min(iterations, max_iterations);
+    float max_iterations = log2f(min_axis(dst_size) as float);
+    float iterf = max_iterations*blur_amount;
+    uint32 iterations = clamp(floor(iterf), 1, max_iterations) as uint32;
+    float spread = 1.0; // blur_amount;
+    float last_spread = 1.0;//fract(iterf);
+
+    // radius = (2s)^it
+    // log2(radius) = it^2 * log2(s)
+
+
+    print("iterations / max : ", iterations, "/", max_iterations, "\n");
+    // iterations = min(iterations, max_iterations);
 
     if texture_pool.length < iterations {
         reinit = true;
@@ -275,7 +287,7 @@ void dualkawase_blur(uint32 dst_texture, src_texture, iterations) {
     }
 
 
-    void dualkawase_dispatch(uint32 dst_texture, src_texture) {
+    void dualkawase_dispatch(uint32 dst_texture, src_texture, float spread) {
 
         int level = 0;
         uint32 unit = 0;
@@ -283,6 +295,8 @@ void dualkawase_blur(uint32 dst_texture, src_texture, iterations) {
 
         glBindImageTexture(unit, dst_texture, level, false, 0, OGL_Access.writeonly, format);
         ogl_bind_texture(0, src_texture);
+
+        set_uniform("u_sample_spread", spread, spread);
 
         ivec2 dst_size = ogl_texture_size(dst_texture, 0);
         ivec2 local_size = {16,16};
@@ -295,14 +309,10 @@ void dualkawase_blur(uint32 dst_texture, src_texture, iterations) {
     use(Shaders.dualkawase);
 
     set_uniform("u_downsample", 1 as int);
-    dualkawase_dispatch(texture_pool[0], src_texture);
-    for 1 .. iterations {
-        dualkawase_dispatch(texture_pool[it], texture_pool[it-1]);
-    }
+    dualkawase_dispatch(texture_pool[0], src_texture, spread);
+    for 1 .. iterations   dualkawase_dispatch(texture_pool[it], texture_pool[it-1], spread);
 
     set_uniform("u_downsample", 0 as int);
-    for 1 .. iterations {
-        dualkawase_dispatch(texture_pool[iterations - it - 1], texture_pool[iterations - it]);
-    }
-    dualkawase_dispatch(dst_texture, texture_pool[0]);
+    for 1 .. iterations   dualkawase_dispatch(texture_pool[iterations - it - 1], texture_pool[iterations - it], spread);
+    dualkawase_dispatch(dst_texture, texture_pool[0], last_spread);
 }

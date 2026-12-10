@@ -15,6 +15,21 @@ struct InputState {
     bool[3] mouse_button_changed;
 }
 
+// TODO: MouseButton should be bit fields
+
+// struct Mouse {
+//     vec2 pos, prev_pos;
+//     vec2 vel;
+//     uint32 btn_down;
+//     uint32 btn_changed;
+//     uint32 enabled;
+// }
+
+// bool mouse_down    (Mouse ms, MouseButton btn) return (ms.btn_down >> btn) & 0b1; 
+// bool mouse_pressed (Mouse ms, MouseButton btn) return  mouse_down(btn) and Input.mouse_button_changed[btn];
+// bool mouse_released(Mouse ms, MouseButton btn) return !mouse_down(btn) and Input.mouse_button_changed[btn];
+
+
 InputState Input = {};
 
 float64 mouse_x = 0;
@@ -38,7 +53,7 @@ float32 input_axis(int32 a, b) {
     return res;
 }
 
-float key_axis(Key neg, pos) return key_down(pos) - key_down(neg);
+int key_axis(Key neg, pos) return key_down(pos) - key_down(neg);
 
 bool key_down(Key key) return glfwGetKey(app.main_window, key as int32) == GLFW_PRESS;
 bool key_pressed(Key key)  return  key_down(key) and Input.keyboard_changed[key];

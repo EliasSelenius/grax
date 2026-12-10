@@ -1,4 +1,12 @@
 
+// struct Grax_Window {
+//     uint32 width, height;
+
+//     Grax_Window_Event[..] events;
+// }
+
+// Grax_Window grax_window(uint32 w, h, string title);
+// bool grax_window_loop(Grax_Window* w);
 
 UBO* camera_ubo;
 UBO* application_ubo;
@@ -132,17 +140,14 @@ vec2 window_size() {
 bool grax_loop() {
     arena_reset(app.framearena);
 
-    profiler_timestamp();
-    profiler_end_frame();
-    // profiler_begin_frame();
-
-
+    profiler_frame_end();
     glfwSwapBuffers(app.main_window);
-
-    profiler_timestamp();
+    profiler_frame_begin();
 
     input_state_reset();
     glfwPollEvents();
+    set_cursor(Cursors.cursor_arrow);
+
 
     if glfwWindowShouldClose(app.main_window) {
         glfwDestroyWindow(app.main_window);
@@ -267,6 +272,9 @@ void grax_init() {
     print("[INFO]: OpenGL renderer: ", glGetString(GL_RENDERER) as char*, "\n");
     print("[INFO]: OpenGL vendor:   ", glGetString(GL_VENDOR)   as char*, "\n");
     print("[INFO]: OpenGL version:  ", glGetString(GL_VERSION)  as char*, "\n");
+
+    opengl_enable_tracing(append_ogl_trace);
+
 
     // GLFWcursor* glfwCreateCursor(/*const*/ GLFWimage* image, int32 xhot, int32 yhot);
     // GLFWcursor* glfwCreateStandardCursor(int32 shape);
