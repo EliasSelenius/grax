@@ -297,6 +297,10 @@ GLenum ogl_texture_internal_format(uint32 tex, int level) {
     return format as GLenum;
 }
 
+// void ogl_texture_read(uint32 tex)
+// void glGetTextureImage(GLuint texture, GLint level, GLenum format, GLenum _type, GLsizei bufSize, void* pixels);
+
+
 // GLuint64 glGetTextureHandleARB(GLuint texture);
 // GLboolean glIsTextureHandleResidentARB(GLuint64 handle);
 // void glMakeTextureHandleResidentARB(GLuint64 handle);

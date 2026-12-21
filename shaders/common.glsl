@@ -24,6 +24,13 @@ float max_axis(vec3 v) { return max(v.x, max(v.y, v.z)); }
 int min_axis(ivec3 v) { return min(v.x, min(v.y, v.z)); }
 int max_axis(ivec3 v) { return max(v.x, max(v.y, v.z)); }
 
+uint min_comp(vec2 v) { return uint(v.y < v.x); }
+uint min_comp(vec3 v) { return v.z < min_axis(v.xy) ? 2 : min_comp(v.xy); }
+
+uint max_comp(vec2 v) { return uint(v.y > v.x); }
+uint max_comp(vec3 v) { return v.z > max_axis(v.xy) ? 2 : max_comp(v.xy); }
+
+
 
 vec2 rot90deg_ccw(vec2 v) {return vec2(-v.y, v.x);}
 vec2 rot90deg_cw(vec2 v)  {return vec2(v.y, -v.x);}
@@ -91,10 +98,13 @@ vec3 rotate_by_quat(vec4 q, vec3 v) {
 }
 
 
-vec3 normal_from_sampler(sampler2D sam, vec2 uv, vec2 uv_offset, vec2 uv_scale, vec3 surface_normal) {
-    /*
-    // random github. luma
+// random github. luma
+float luma(vec3 color) {
     return dot(color, vec3(0.299, 0.587, 0.114));
+}
+
+vec3 normal_from_sampler(sampler2D sam, vec2 uv, vec2 uv_offset, vec2 uv_scale, vec3 surface_normal, float strength) {
+    /*
 
     // learnopengl.com
     float brightness = dot(color, vec3(0.2126, 0.7152, 0.0722));
@@ -108,11 +118,11 @@ vec3 normal_from_sampler(sampler2D sam, vec2 uv, vec2 uv_offset, vec2 uv_scale, 
     vec2 size = textureSize(sam, 0) * uv_scale;
     float pix = 1.0 / size.x;
 
-    float b0 = dot(texture(sam, uv_offset + fract(uv+vec2(0.0, 0.0)) * uv_scale).rgb, vec3(0.299, 0.587, 0.114));
-    float b1 = dot(texture(sam, uv_offset + fract(uv+vec2(pix, 0.0)) * uv_scale).rgb, vec3(0.299, 0.587, 0.114));
-    float b2 = dot(texture(sam, uv_offset + fract(uv+vec2(0.0, pix)) * uv_scale).rgb, vec3(0.299, 0.587, 0.114));
+    float b0 = luma(texture(sam, uv_offset + fract(uv+vec2(0.0, 0.0)) * uv_scale).rgb);
+    float b1 = luma(texture(sam, uv_offset + fract(uv+vec2(pix, 0.0)) * uv_scale).rgb);
+    float b2 = luma(texture(sam, uv_offset + fract(uv+vec2(0.0, pix)) * uv_scale).rgb);
 
-    vec2 grad = vec2(b1 - b0, b2 - b0);// / (pix*100.0);
+    vec2 grad = vec2(b1 - b0, b2 - b0) * strength;// / (pix*100.0);
     vec3 norm = normalize(vec3(-grad.x, 1, -grad.y));
 
     if (surface_normal.y < 0) norm = -norm;
@@ -122,26 +132,23 @@ vec3 normal_from_sampler(sampler2D sam, vec2 uv, vec2 uv_offset, vec2 uv_scale, 
     return rotate_by_quat(q, norm);
 }
 
-vec3 normal_from_sampler(sampler2D sam, vec2 uv, vec3 surface_normal) {
-    return normal_from_sampler(sam, uv, vec2(0.0), vec2(1.0), surface_normal);
+vec3 normal_from_sampler(sampler2D sam, vec2 uv, vec3 surface_normal, float strength) {
+    return normal_from_sampler(sam, uv, vec2(0.0), vec2(1.0), surface_normal, strength);
 }
 
 
 
 
 
+
 // https://en.wikipedia.org/wiki/Line%E2%80%93plane_intersection
-float ray_plane_intersects(vec3 o, vec3 d, vec3 p, vec3 n) {
-    float enumerator = dot(p - o, n);
-    float denominator = dot(d, n);
-    return enumerator / denominator;
-
-    // if (denominator == 0.0)  return false; // line and plane are parallel
-    // if  (enumerator == 0.0)  return false; // line is contained in plane
-
-    // dist = enumerator / denominator;
-    // if (dist < 0.0) return false; // ray points in opposite direction of plane
-    // return true;
+float in_plane(vec3 o, vec3 r, vec3 n) {
+    float enume = -dot(o, n); // when equal 0.0: line is contained in plane.
+    float denom =  dot(r, n); // when equal 0.0: line and plane are parallel.
+    return enume / denom;
+}
+float in_plane(vec3 o, vec3 r, vec3 p, vec3 n) {
+    return in_plane(o - p, r, n);
 }
 
 vec2 in_box(vec3 o, vec3 r, vec3 l, vec3 h) {

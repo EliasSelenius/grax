@@ -1,21 +1,7 @@
 
-
+#include "../grax/shaders/prelude.glsl"
 #include "../grax/shaders/app.glsl"
 #include "../grax/shaders/common.glsl"
-
-struct UI_Widget {
-    vec4 tint;
-    vec2 pos;
-    vec2 scale;
-    float rot;
-    float roundness;  // [0..1] from rectangular to elliptical
-    float smoothness; // smooth color gradient from center to edge of rect/ellipse. Negative values reverses the color
-    uint sprite_id;
-};
-
-layout (std430) readonly buffer UI_Widgets {
-    UI_Widget widgets[];
-};
 
 #define IO_Data FragData {\
     vec2 uv;\
@@ -29,8 +15,8 @@ uniform float u_cam_rot = 0;
 uniform float u_zoom = 1.0;
 uniform sampler2D u_texture;
 
-uniform float u_roundness  = 0.0;
-uniform float u_smoothness = 0.0;
+uniform float u_roundness;
+uniform float u_smoothness;
 
 #ifdef VertexShader /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 layout (location = 0) in vec2 a_Pos;
@@ -68,6 +54,10 @@ in IO_Data fs_input;
 out vec4 FragColor;
 
 void main() {
+    vec2 screen_uv = (vec2(gl_FragCoord.xy) + 0.5) / ViewportSize;
+    vec2 arcndc = (gl_FragCoord.xy + 0.5) / Height;
+
+
     // float c = texture(u_texture, fs_input.uv).r;
     // float aaf = fwidth(c); // |dc/dx| + |dc/dy|
     // float alpha = smoothstep(0.5 - aaf, 0.5 + aaf, c);
@@ -80,6 +70,7 @@ void main() {
     // float d = length(max(abs(pos), p) - p) - radius;
 
     float d = sd_rect(pos, vec2(1.0-u_roundness)) - u_roundness;
+    // float d = sd_rect(pos - fs_input.widget.rect.xy, fs_input.widget.rect.zw) - u_roundness;
     // float d2 = length(pos) - 1.0;
 
     // float d = mix(d1, d2, u_roundness);

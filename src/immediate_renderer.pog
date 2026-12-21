@@ -14,10 +14,15 @@
 
 RenderLayer* immediate_layer;
 
+UI_Widget[..] widget_stack;
+
 struct RenderLayer {
+
+    UI_Widget[..] widgets;
+    uint32 widget_buffer;
+
     Trianglebatch geometry;
     Trianglebatch text;
-    Blend blend_mode;
 }
 
 struct Trianglebatch {
@@ -25,15 +30,13 @@ struct Trianglebatch {
     uint32[..] indices;
 
     DrawBuffers db;
-    Shader* shader;
-    Texture2D texture;
 }
 
 // NOTE: pary with ui.glsl
 struct UI_Widget {
     vec4 tint;
-    vec2 pos;
-    vec2 scale;
+    UI_Rect rect;
+    UI_Rect cliprect;
     float rot;
     float roundness;  // [0..1] from rectangular to elliptical
     float smoothness; // smooth color gradient from center to edge of rect/ellipse. Negative values reverses the color
@@ -43,28 +46,13 @@ struct UI_Widget {
 // void layer_push() {}
 // void layer_pop() {}
 
-RenderLayer create_layer() {
-    Trianglebatch create_trianglebatch() {
-        Trianglebatch tb = {};
-        tb.vertices = list_create(sizeof vertex2D);
-        tb.indices  = list_create(sizeof uint32);
-        tb.db = create_draw_buffers(vertex2D_attribs);
-        return tb;
-    }
 
-    RenderLayer layer = {};
-    layer.text = create_trianglebatch();
-    layer.geometry = create_trianglebatch();
-
-    layer.text.shader = Shaders.ui;
-    layer.text.texture = CascadiaMono_texture;
-
-    layer.geometry.shader = Shaders.ui;
-    layer.geometry.texture = white_texture;
-
-    layer.blend_mode = .Src_Alpha;
-    return layer;
+UI_Widget* add_widget(RenderLayer* l) {
+    UI_Widget* w = list_add(*l.widgets);
+    w.cliprect = rect_window();
+    return w;
 }
+
 
 void apply_camera(Transform2D t) {
     set_uniform("u_zoom", t.scale);
@@ -73,16 +61,13 @@ void apply_camera(Transform2D t) {
 }
 
 void dispatch_layer(RenderLayer* layer, Transform2D cam) {
-    void dispatch_trianglebatch(Trianglebatch* tb, Transform2D cam_tr) {
+    void dispatch_trianglebatch(Trianglebatch* tb) {
         let vert_count = list_length(tb.vertices);
         let ind_count = list_length(tb.indices);
 
         if vert_count != 0 and ind_count != 0 {
-            update_buffers(*tb.db, tb.vertices as void*, vert_count, tb.indices as void*, ind_count);
-
-            use(tb.shader);
-            bind_texture2D(tb.texture.gl_handle, 0);
-            apply_camera(cam_tr);
+            if tb.db.vao == 0   tb.db = create_draw_buffers(vertex2D_attribs);
+            update_buffers(*tb.db, as_span(tb.vertices), as_span(tb.indices));
             draw_elements(tb.db);
         }
 
@@ -90,15 +75,39 @@ void dispatch_layer(RenderLayer* layer, Transform2D cam) {
         list_clear(tb.indices);
     }
 
-    disable_depth_test();
+    use(Shaders.ui);
+    apply_camera(cam);
 
-    set_blend_mode(layer.blend_mode);
-    dispatch_trianglebatch(*layer.geometry, cam);
+    set_depth_mode(DepthTest.Disabled, false);
     set_blend_mode(Blend.Src_Alpha);
-    dispatch_trianglebatch(*layer.text, cam);
+
+    bind_texture2D(white_texture.gl_handle, 0);
+    dispatch_trianglebatch(*layer.geometry);
+
+    bind_texture2D(CascadiaMono_texture.gl_handle, 0);
+    dispatch_trianglebatch(*layer.text);
+
+    if layer.widgets {
+        use(Shaders.ui_widget);
+        apply_camera(cam);
+
+        ogl_clip_distances(1);
+
+        if layer.widget_buffer == 0   layer.widget_buffer = ogl_buffer_generate("UI_Widgets");
+        ogl_buffer_init(layer.widget_buffer, layer.widgets);
+        bind_ssbo_buffer(get_ssbo("UI_Widgets"), layer.widget_buffer);
+
+        // Trianglebatch tri = {};
+        // add_quad(*tri, vec2_zero, vec2_one, vec2_zero, vec2_one, White);
+
+        ogl_clip_distances(0);
+    }
+
 }
 
 void add_vertex(Trianglebatch* tb, vec2 p, uv, Color color) {
+    if tb.vertices == null   tb.vertices = list_create(sizeof vertex2D);
+
     vertex2D vert = {};
     vert.pos = p;
     vert.uv  = uv;
@@ -107,6 +116,8 @@ void add_vertex(Trianglebatch* tb, vec2 p, uv, Color color) {
 }
 
 void add_indices(Trianglebatch* tb, uint32 i1, i2, i3) {
+    if tb.indices == null   tb.indices = list_create(sizeof uint32);
+
     let base = list_length(tb.vertices);
     i1 += base;
     i2 += base;
@@ -211,6 +222,8 @@ vec2 draw_text_backwards(RenderLayer* layer, vec2 pos, float32 size, string text
 struct UI_Rect {
     vec2 center, size;
 }
+
+UI_Rect rect_window() return {size={app.window_width, app.window_height}};
 
 UI_Rect rect_pp(vec2 p1, p2) {
     UI_Rect rect = {};

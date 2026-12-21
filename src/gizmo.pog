@@ -29,11 +29,11 @@ void add_point(Batch_Of_Points* batch, GizmoPoint p) {
     list_add(*batch.points, *p);
 }
 
-Vertex_Attrib_Type[] gizmo_point_attribs = { .vec3, .color, .float32 };
+Ogl_Attrib_Type[] gizmo_point_attribs = { .vec3, .color, .float };
 struct GizmoPoint {
     vec3 pos;
     Color color;
-    float32 size;
+    float size;
 }
 
 Color gizmo_current_color = White;

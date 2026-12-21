@@ -94,6 +94,7 @@ uint32 ogl_timestamp() {
 }
 
 uint64 ogl_timestamp_result(uint32 q) {
+    if !glIsQuery(q) return 0;
     uint64 res = ogl_query_result(q);
     if query_freelist==null  query_freelist = list_create(sizeof uint32);
     list_add(*query_freelist, *q);
@@ -224,8 +225,26 @@ void display_profiler(UI_Rect rect) {
         }
     }
 
-    if hover_frame {
-        
+
+    GPU_Profiler_Frame* frame = profiler.frames + (profiler.frame_index-1) % GPU_Profiler_Frame_Count;
+    if hover_frame  frame = hover_frame;
+
+    if frame {
+        gh *= 0.6;
+        vec2 start_pos = point(rect, -1, -1) + {gh/2.0, -gh}/2.0;
+        vec2 pos = start_pos;
+        for 0 .. list_length(frame.trace) {
+            Ogl_Trace* tr = *frame.trace[it];
+            pos = draw_text(pos, gh, tr.procname, White);
+            pos.x += gh/2.0;
+
+            string name;
+            decompose_path(tr.shader.name, null, *name, null);
+
+            pos = draw_text(pos, gh, name, White);
+            pos.y -= gh;
+            pos.x = start_pos.x;
+        }
     }
 }
 
