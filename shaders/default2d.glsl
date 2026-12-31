@@ -12,8 +12,8 @@
 }\
 
 uniform vec2  u_cam_pos = vec2(0.0);
+uniform vec2  u_cam_scale = vec2(1.0);
 uniform float u_cam_rot = 0;
-uniform float u_zoom = 1.0;
 uniform sampler2D u_sampler;
 
 struct InstanceData {
@@ -60,7 +60,7 @@ void main() {
 
     vec3 v = vec3(a_Pos, 1)
         * create_mat3(pos.xy, rot, scale)
-        * create_mat3_inv(u_cam_pos, u_cam_rot, vec2(u_zoom))
+        * create_mat3_inv(u_cam_pos, u_cam_rot, u_cam_scale)
         * vec3(Aspect, 1, 1);
 
     v.xy /= 1.0 + pos.z;

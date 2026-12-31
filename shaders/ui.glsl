@@ -11,8 +11,9 @@
 }\
 
 uniform vec2  u_cam_pos = vec2(0.0);
+uniform vec2  u_cam_scale = vec2(1.0);
 uniform float u_cam_rot = 0;
-uniform float u_zoom = 1.0;
+
 uniform sampler2D u_texture;
 
 uniform float u_roundness;
@@ -40,7 +41,7 @@ void main() {
     vs_output.pos = vert_positions[vertex_id];
 
     vec3 v = vec3(a_Pos, 1);
-    v *= create_mat3_inv(u_cam_pos, u_cam_rot, vec2(u_zoom));
+    v *= create_mat3_inv(u_cam_pos, u_cam_rot, u_cam_scale);
     v.x *= Aspect;
 
     gl_Position = vec4(v.xy, 0.0, 1.0);

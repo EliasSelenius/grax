@@ -34,30 +34,43 @@ struct Trianglebatch {
 
 // NOTE: pary with ui.glsl
 struct UI_Widget {
-    vec4 tint;
+    vec4 color;
+    vec4 border_color;
     UI_Rect rect;
     UI_Rect cliprect;
     float rot;
-    float roundness;  // [0..1] from rectangular to elliptical
+    float roundness;  // [0..1] round corners
     float smoothness; // smooth color gradient from center to edge of rect/ellipse. Negative values reverses the color
-    uint32 sprite_id;
+    float border;
+    // uint sprite_id;
 }
 
 // void layer_push() {}
 // void layer_pop() {}
 
 
-UI_Widget* add_widget(RenderLayer* l) {
-    UI_Widget* w = list_add(*l.widgets);
+void draw_widget(RenderLayer* l, UI_Widget widget) {
+    if l.widgets == null   l.widgets = list_create(sizeof UI_Widget);
+    list_add(*l.widgets, *widget);
+}
+
+void draw_widget(UI_Widget widget) {
+    draw_widget(immediate_layer, widget);
+}
+
+UI_Widget make_widget(UI_Rect rect, vec4 color) {
+    UI_Widget w = {};
+    w.color = color;
+    w.rect = rect;
     w.cliprect = rect_window();
     return w;
 }
 
 
 void apply_camera(Transform2D t) {
-    set_uniform("u_zoom", t.scale);
-    set_uniform("u_cam_pos", t.pos.x, t.pos.y);
-    set_uniform("u_cam_rot", t.rot);
+    set_uniform("u_cam_pos",   t.pos);
+    set_uniform("u_cam_scale", t.scale);
+    set_uniform("u_cam_rot",   t.rot);
 }
 
 void dispatch_layer(RenderLayer* layer, Transform2D cam) {
@@ -75,34 +88,34 @@ void dispatch_layer(RenderLayer* layer, Transform2D cam) {
         list_clear(tb.indices);
     }
 
-    use(Shaders.ui);
-    apply_camera(cam);
-
     set_depth_mode(DepthTest.Disabled, false);
     set_blend_mode(Blend.Src_Alpha);
+
+    uint widget_count = list_length(layer.widgets);
+    if widget_count {
+        use(Shaders.ui_widget);
+        apply_camera(cam);
+        bind_texture2D(white_texture.gl_handle, 0);
+
+        if layer.widget_buffer == 0   layer.widget_buffer = ogl_buffer_generate("UI_Widgets");
+        ogl_buffer_init(layer.widget_buffer, layer.widgets);
+        bind_ssbo_buffer(get_ssbo("UI_Widgets"), layer.widget_buffer);
+
+        ogl_clip_distances(1);
+        draw_elements(draw2d_quad(), widget_count);
+        ogl_clip_distances(0);
+
+        list_clear(layer.widgets);
+    }
+
+    use(Shaders.ui);
+    apply_camera(cam);
 
     bind_texture2D(white_texture.gl_handle, 0);
     dispatch_trianglebatch(*layer.geometry);
 
     bind_texture2D(CascadiaMono_texture.gl_handle, 0);
     dispatch_trianglebatch(*layer.text);
-
-    if layer.widgets {
-        use(Shaders.ui_widget);
-        apply_camera(cam);
-
-        ogl_clip_distances(1);
-
-        if layer.widget_buffer == 0   layer.widget_buffer = ogl_buffer_generate("UI_Widgets");
-        ogl_buffer_init(layer.widget_buffer, layer.widgets);
-        bind_ssbo_buffer(get_ssbo("UI_Widgets"), layer.widget_buffer);
-
-        // Trianglebatch tri = {};
-        // add_quad(*tri, vec2_zero, vec2_one, vec2_zero, vec2_one, White);
-
-        ogl_clip_distances(0);
-    }
-
 }
 
 void add_vertex(Trianglebatch* tb, vec2 p, uv, Color color) {
@@ -287,7 +300,7 @@ UI_Rect pad(UI_Rect r, float32 x, y) return pad(r, make_vec(x, y));
 UI_Rect pad(UI_Rect r, float32 padding) return pad(r, make_vec2(padding));
 UI_Rect pad(UI_Rect r, vec2 padding) {
     let res = r;
-    res.size = res.size - padding;
+    res.size = res.size - padding*2.0;
     return res;
 }
 

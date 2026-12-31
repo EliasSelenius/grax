@@ -33,13 +33,13 @@ DrawBuffers draw2d_quad() {
     if quad_db.vao  return quad_db;
 
     float p = 0.5;
-    vertex2D[] verts = { {-p, -p, 0, 0, White},
-                            { p, -p, 1, 0, White},
-                            { p,  p, 1, 1, White},
-                            {-p,  p, 0, 1, White} };
+    vertex2D[] verts = {{-p, -p, 0, 0, White},
+                        { p, -p, 1, 0, White},
+                        { p,  p, 1, 1, White},
+                        {-p,  p, 0, 1, White}};
 
     uint32[] inds = { 0, 1, 2,
-                        0, 2, 3 };
+                      0, 2, 3 };
 
     quad_db = create_draw_buffers(vertex2D_attribs);
     update_buffers(*quad_db, verts, inds);
