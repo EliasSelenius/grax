@@ -22,13 +22,7 @@ bool ogl_sync_signaled(GLsync sync) {
 }
 
 string ogl_sync_label(GLsync sync) {
-    string str = {};
-    int32 len = 0;
-    glGetObjectPtrLabel(sync, 0, *len, null);
-    str.chars = talloc(len+1);
-    glGetObjectPtrLabel(sync, len+1, null, str.chars);
-    str.length = len as uint32;
-    return str;
+    return ogl_label(sync);
 }
 
 void ogl_sync_wait(GLsync* sync, uint64 timeout_nanosecs) {

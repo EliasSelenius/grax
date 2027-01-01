@@ -293,7 +293,7 @@ void dualkawase_blur(uint32 dst_texture, src_texture, float blur_amount) {
         uint32 unit = 0;
         GLenum format = ogl_texture_internal_format(dst_texture, 0);
 
-        glBindImageTexture(unit, dst_texture, level, false, 0, OGL_Access.writeonly, format);
+        glBindImageTexture(unit, dst_texture, level, false, 0, Ogl_Access.writeonly, format);
         ogl_bind_texture(0, src_texture);
 
         set_uniform("u_sample_spread", spread, spread);

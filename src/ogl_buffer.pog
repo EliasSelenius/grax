@@ -1,0 +1,474 @@
+
+enum Ogl_BufferTarget {
+    array                = GL_ARRAY_BUFFER;                     // Vertex attributes
+    atomic_counter       = GL_ATOMIC_COUNTER_BUFFER;            // Atomic counter storage
+    copy_read            = GL_COPY_READ_BUFFER;                 // Buffer copy source
+    copy_write           = GL_COPY_WRITE_BUFFER;                // Buffer copy destination
+    dispatch_indirect    = GL_DISPATCH_INDIRECT_BUFFER;         // Indirect compute dispatch commands
+    draw_indirect        = GL_DRAW_INDIRECT_BUFFER;             // Indirect command arguments
+    element_array        = GL_ELEMENT_ARRAY_BUFFER;             // Vertex array indices
+    pixel_pack           = GL_PIXEL_PACK_BUFFER;                // Pixel read target
+    pixel_unpack         = GL_PIXEL_UNPACK_BUFFER;              // Texture data source
+    query                = GL_QUERY_BUFFER;                     // Query result buffer
+    shader_storage       = GL_SHADER_STORAGE_BUFFER;            // Read-write storage for shaders
+    texture              = GL_TEXTURE_BUFFER;                   // Texture data buffer
+    transform_feedback   = GL_TRANSFORM_FEEDBACK_BUFFER;        // Transform feedback buffer
+    uniform              = GL_UNIFORM_BUFFER;                   // Uniform block storage
+}
+
+enum Ogl_Access {
+    readonly  = GL_READ_ONLY;
+    writeonly = GL_WRITE_ONLY;
+    readwrite = GL_READ_WRITE;
+}
+
+enum Ogl_Usage {
+    stream_draw  = GL_STREAM_DRAW;
+    stream_read  = GL_STREAM_READ;
+    stream_copy  = GL_STREAM_COPY;
+    static_draw  = GL_STATIC_DRAW;
+    static_read  = GL_STATIC_READ;
+    static_copy  = GL_STATIC_COPY;
+    dynamic_draw = GL_DYNAMIC_DRAW;
+    dynamic_read = GL_DYNAMIC_READ;
+    dynamic_copy = GL_DYNAMIC_COPY;
+}
+
+enum Ogl_Attrib_Flags {
+    enabled    = 1;
+    normalized = 2;
+    integer    = 4;
+    long       = 8;
+}
+
+struct Ogl_Attrib {
+    Ogl_Attrib_Flags flags;
+    GLenum _type;
+    int size;
+    uint32 rel_offset;
+    uint32 bindingindex;
+}
+
+struct Ogl_Binding {
+    uint32 buffer;
+    int    stride;
+    int64  offset;
+    uint32 divisor;
+}
+
+struct Ogl_Vao {
+    Ogl_Attrib  [16] attributes;
+    Ogl_Binding [16] bindings;
+}
+
+enum Ogl_Attrib_Type {
+    float;    vec2;  vec3;  vec4;
+    int;     ivec2; ivec3; ivec4;
+    uint;    uvec2; uvec3; uvec4;
+    double;  dvec2; dvec3; dvec4;
+
+    color;
+}
+
+
+
+enum Ogl_Object {
+    buffer               = GL_BUFFER;
+    shader               = GL_SHADER;
+    program              = GL_PROGRAM;
+    vertex_array         = GL_VERTEX_ARRAY;
+    query                = GL_QUERY;
+    program_pipeline     = GL_PROGRAM_PIPELINE;
+    transform_feedback   = GL_TRANSFORM_FEEDBACK;
+    sampler              = GL_SAMPLER;
+    texture              = GL_TEXTURE;
+    renderbuffer         = GL_RENDERBUFFER;
+    framebuffer          = GL_FRAMEBUFFER;
+}
+
+void ogl_label(Ogl_Object identifier, uint32 name, char* chars)               ogl_label(identifier, name, -1, chars);
+void ogl_label(Ogl_Object identifier, uint32 name, string label)              ogl_label(identifier, name, label.length as int, label.chars);
+void ogl_label(Ogl_Object identifier, uint32 name, int length, char* chars)   glObjectLabel(identifier, name, length, chars);
+
+void ogl_label(void* ptr, char* chars)                                        ogl_label(ptr, -1, chars);
+void ogl_label(void* ptr, string label)                                       ogl_label(ptr, label.length as int, label.chars);
+void ogl_label(void* ptr, int length, char* chars)                            glObjectPtrLabel(ptr, length, chars);
+
+int ogl_label_length(Ogl_Object identifier, uint32 name) {
+    int len = 0;
+    glGetObjectLabel(identifier, name, 0, *len, null);
+    return len;
+}
+
+int ogl_label_length(void* ptr) {
+    int len = 0;
+    glGetObjectPtrLabel(ptr, 0, *len, null);
+    return len;
+}
+
+string ogl_label(Ogl_Object identifier, uint32 name) {
+    int len = ogl_label_length(identifier, name);
+    int bufsize = len+1;
+    char* buf = talloc(bufsize);
+    glGetObjectLabel(identifier, name, bufsize, null, buf);
+    return make_string(buf, len as uint);
+}
+
+string ogl_label(void* ptr) {
+    int len = ogl_label_length(ptr);
+    int bufsize = len+1;
+    char* buf = talloc(bufsize);
+    glGetObjectPtrLabel(ptr, bufsize, null, buf);
+    return make_string(buf, len as uint);
+}
+
+
+
+
+uint32 ogl_buffer_generate() return ogl_buffer_generate(null);
+uint32 ogl_buffer_generate(char* label) return ogl_buffer_generate(make_string(label));
+uint32 ogl_buffer_generate(string label) {
+    uint32 buffer_id = 0;
+    glCreateBuffers(1, *buffer_id);
+    if label.chars {
+        // label = make_string(concat(to_string(buffer_id), make_string(":"), label));
+        ogl_label(Ogl_Object.buffer, buffer_id, label);
+    }
+    return buffer_id;
+}
+
+void ogl_buffer_delete(uint32 buffer_id) {
+    glDeleteBuffers(1, *buffer_id);
+}
+
+void ogl_buffer_init(uint32 buffer_id, int64 size, void* data, Ogl_Usage usage)     glNamedBufferData(buffer_id, size, data, usage as GLenum);
+void ogl_buffer_init(uint32 buffer_id, int64 size, void* data)                      ogl_buffer_init(buffer_id, size, data, Ogl_Usage.static_draw);
+
+void ogl_buffer_init(uint32 buffer_id, void[..] list) {
+    int64 size = list_stride(list) * list_length(list);
+    ogl_buffer_init(buffer_id, size, list as void*);
+}
+
+void ogl_buffer_init(uint32 buffer_id, void[] array) {
+    int64 size = array.stride * array.length;
+    ogl_buffer_init(buffer_id, size, array.data as void*);
+}
+
+void ogl_buffer_write(uint32 buffer_id, int64 offset, size, void* data) glNamedBufferSubData(buffer_id, offset, size, data);
+void ogl_buffer_read (uint32 buffer_id, int64 offset, size, void* data) glGetNamedBufferSubData(buffer_id, offset, size, data);
+
+void* ogl_buffer_map(uint32 buffer_id, Ogl_Access access) {
+    return glMapNamedBuffer(buffer_id, access as GLenum);
+}
+
+void ogl_buffer_unmap(uint32 buffer_id) {
+    GLboolean success = glUnmapNamedBuffer(buffer_id);
+}
+
+
+// void glBindBufferBase(GLenum target, GLuint index, GLuint buffer);
+// void glBindBufferRange(GLenum target, GLuint index, GLuint buffer, GLintptr offset, GLsizeiptr size);
+
+
+// void  glNamedBufferStorage(GLuint buffer, GLsizeiptr size, /*const*/ void* data, GLbitfield flags);
+// void* glMapNamedBufferRange(GLuint buffer, GLintptr offset, GLsizeiptr length, GLbitfield access);
+
+void* ogl_buffer_persistent_storage(uint32 buffer_id, int64 size, void* data, Ogl_Access access) {
+    GLenum target = GL_ARRAY_BUFFER;
+    GLbitfield flags = GL_MAP_PERSISTENT_BIT | GL_MAP_COHERENT_BIT;
+
+    switch access {
+        case .readonly:   flags |= GL_MAP_READ_BIT; break;
+        case .writeonly:  flags |= GL_MAP_WRITE_BIT; break;
+        case .readwrite:  flags |= GL_MAP_READ_BIT | GL_MAP_WRITE_BIT; break;
+    }
+
+    glBindBuffer(target, buffer_id);
+    glBufferStorage(target, size, data, flags);
+
+    // flags |= GL_MAP_FLUSH_EXPLICIT_BIT;
+
+    int64 offset = 0;
+    void* ptr = glMapBufferRange(target, offset, size, flags);
+
+    glBindBuffer(target, 0);
+    return ptr;
+}
+
+void ogl_buffer_flush(uint32 buffer_id, int64 offset, length) {
+    glFlushMappedNamedBufferRange(buffer_id, offset, length);
+}
+
+
+bool ogl_is_buffer(uint32 buffer_id) return glIsBuffer(buffer_id);
+bool ogl_is_vao(uint32 vao)          return glIsVertexArray(vao);
+
+
+GLbitfield ogl_buffer_storage_flags(uint32 buffer_id) {
+    int params = 0;
+    glGetNamedBufferParameteriv(buffer_id, GL_BUFFER_STORAGE_FLAGS, *params);
+    return params as GLbitfield;
+}
+
+uint32 ogl_buffer_size(uint32 buffer_id) {
+    int params = 0;
+    glGetNamedBufferParameteriv(buffer_id, GL_BUFFER_SIZE, *params);
+    return params as uint32;
+}
+
+Ogl_Access ogl_buffer_access(uint32 buffer_id) {
+    // OpenGL converts between these for me
+    // const GL_BUFFER_ACCESS_FLAGS  = 0x911F; // bitfield used in glMapBufferRange
+    // const GL_BUFFER_ACCESS        = 0x88BB; // symbolic const used in glMapBuffer
+
+    int params = 0;
+    glGetNamedBufferParameteriv(buffer_id, GL_BUFFER_ACCESS, *params);
+    return params as Ogl_Access;
+}
+
+Ogl_Usage ogl_buffer_usage(uint32 buffer_id) {
+    int params = 0;
+    glGetNamedBufferParameteriv(buffer_id, GL_BUFFER_USAGE, *params);
+    return params as Ogl_Usage;
+}
+
+bool ogl_buffer_is_immutable(uint32 buffer_id) {
+    int params = 0;
+    glGetNamedBufferParameteriv(buffer_id, GL_BUFFER_IMMUTABLE_STORAGE, *params);
+    return params == GL_TRUE;
+}
+
+bool ogl_buffer_is_mapped(uint32 buffer_id) {
+    int params = 0;
+    glGetNamedBufferParameteriv(buffer_id, GL_BUFFER_MAPPED, *params);
+    return params == GL_TRUE;
+}
+
+int64 ogl_buffer_map_length(uint32 buffer_id) {
+    int64 params = 0;
+    glGetNamedBufferParameteri64v(buffer_id, GL_BUFFER_MAP_LENGTH, *params);
+    return params;
+}
+
+int64 ogl_buffer_map_offset(uint32 buffer_id) {
+    int64 params = 0;
+    glGetNamedBufferParameteri64v(buffer_id, GL_BUFFER_MAP_OFFSET, *params);
+    return params;
+}
+
+void* ogl_buffer_pointer(uint32 buffer_id) {
+    void* params;
+    glGetNamedBufferPointerv(buffer_id, GL_BUFFER_MAP_POINTER, *params);
+    return params;
+}
+
+
+
+
+
+
+Ogl_Vao ogl_vao_introspect(uint32 vao) {
+    Ogl_Vao info = {};
+
+    int max_attribs = 0, max_bindings = 0;
+    glGetIntegerv(GL_MAX_VERTEX_ATTRIBS,         *max_attribs);  // At least 16
+    glGetIntegerv(GL_MAX_VERTEX_ATTRIB_BINDINGS, *max_bindings);
+
+    print("vao ", vao, " attributes:\n");
+    for uint32 attrib_index: 0 .. max_attribs {
+        Ogl_Attrib attrib = ogl_vao_introspect_attrib(vao, attrib_index);
+        if attrib.flags & .enabled {
+            print("    ", attrib_index, ": ", attrib, "\n");
+        }
+    }
+
+    print("vao ", vao, " bindings:\n");
+    for uint32 bindingindex: 0 .. max_bindings {
+        Ogl_Binding binding = ogl_vao_introspect_binding(vao, bindingindex);
+        if binding.buffer {
+            print("    ", bindingindex, ": ", binding, "\n");
+        }
+    }
+
+    return info;
+}
+
+int ogl_vao_param(uint32 vao, index, GLenum pname) {
+    int param = 0;
+    glGetVertexArrayIndexediv(vao, index, pname, *param);
+    return param;
+}
+int64 ogl_vao_param64(uint32 vao, index, GLenum pname) {
+    int64 param = 0;
+    glGetVertexArrayIndexed64iv(vao, index, pname, *param);
+    return param;
+}
+
+Ogl_Attrib ogl_vao_introspect_attrib(uint32 vao, attrib_index) {
+    Ogl_Attrib attrib_info = {};
+    attrib_info.flags        |= ogl_vao_param(vao, attrib_index, GL_VERTEX_ATTRIB_ARRAY_ENABLED)    ? .enabled    : 0;
+    attrib_info.flags        |= ogl_vao_param(vao, attrib_index, GL_VERTEX_ATTRIB_ARRAY_NORMALIZED) ? .normalized : 0;
+    attrib_info.flags        |= ogl_vao_param(vao, attrib_index, GL_VERTEX_ATTRIB_ARRAY_INTEGER)    ? .integer    : 0;
+    attrib_info.flags        |= ogl_vao_param(vao, attrib_index, GL_VERTEX_ATTRIB_ARRAY_LONG)       ? .long       : 0;
+    attrib_info._type         = ogl_vao_param(vao, attrib_index, GL_VERTEX_ATTRIB_ARRAY_TYPE);
+    attrib_info.size          = ogl_vao_param(vao, attrib_index, GL_VERTEX_ATTRIB_ARRAY_SIZE);
+    attrib_info.rel_offset    = ogl_vao_param(vao, attrib_index, GL_VERTEX_ATTRIB_RELATIVE_OFFSET);
+    // attrib_info.bindingindex = ogl_vao_param(vao, attrib_index, GL_VERTEX_ATTRIB_BINDING);
+
+    glBindVertexArray(vao);
+    glGetVertexAttribiv(attrib_index, GL_VERTEX_ATTRIB_BINDING, *attrib_info.bindingindex);
+    glBindVertexArray(0);
+
+    // attrib_info.stride      = ogl_vao_param(vao, attrib_index, GL_VERTEX_ATTRIB_ARRAY_STRIDE);
+    // attrib_info.divisor     = ogl_vao_param(vao, attrib_index, GL_VERTEX_ATTRIB_ARRAY_DIVISOR);
+
+    return attrib_info;
+}
+
+Ogl_Binding ogl_vao_introspect_binding(uint32 vao, bindingindex) {
+    Ogl_Binding binding = {};
+    // Note: the official DSA query list is a bit incomplete for binding state.
+    // Drivers (Mesa, NVIDIA, etc.) accept the extra pnames below; they are the
+    // ones that mirror the non-DSA GetVertexAttribiv path.
+    binding.buffer  = ogl_vao_param  (vao, bindingindex, GL_VERTEX_BINDING_BUFFER)  as uint32;
+    binding.stride  = ogl_vao_param  (vao, bindingindex, GL_VERTEX_BINDING_STRIDE)  as int;
+    binding.offset  = ogl_vao_param64(vao, bindingindex, GL_VERTEX_BINDING_OFFSET)  as int64;
+    binding.divisor = ogl_vao_param  (vao, bindingindex, GL_VERTEX_BINDING_DIVISOR) as uint32;
+    return binding;
+}
+
+void ogl_vao_attrib_enable(uint32 vao, attrib, bool enable) {
+    if enable glEnableVertexArrayAttrib (vao, attrib);
+    else      glDisableVertexArrayAttrib(vao, attrib);
+}
+
+Ogl_Attrib attrib_from_type(Ogl_Attrib_Type ty, uint rel_offset, bindingindex) {
+    switch (ty) {
+        case .float:   return { .enabled,               GL_FLOAT,         1,  rel_offset, bindingindex};
+        case .vec2:    return { .enabled,               GL_FLOAT,         2,  rel_offset, bindingindex};
+        case .vec3:    return { .enabled,               GL_FLOAT,         3,  rel_offset, bindingindex};
+        case .vec4:    return { .enabled,               GL_FLOAT,         4,  rel_offset, bindingindex};
+
+        case .int:     return { .enabled | .integer,    GL_INT,           1,  rel_offset, bindingindex};
+        case .ivec2:   return { .enabled | .integer,    GL_INT,           2,  rel_offset, bindingindex};
+        case .ivec3:   return { .enabled | .integer,    GL_INT,           3,  rel_offset, bindingindex};
+        case .ivec4:   return { .enabled | .integer,    GL_INT,           4,  rel_offset, bindingindex};
+
+        case .uint:    return { .enabled | .integer,    GL_UNSIGNED_INT,  1,  rel_offset, bindingindex};
+        case .uvec2:   return { .enabled | .integer,    GL_UNSIGNED_INT,  2,  rel_offset, bindingindex};
+        case .uvec3:   return { .enabled | .integer,    GL_UNSIGNED_INT,  3,  rel_offset, bindingindex};
+        case .uvec4:   return { .enabled | .integer,    GL_UNSIGNED_INT,  4,  rel_offset, bindingindex};
+
+        case .double:  return { .enabled | .long,       GL_DOUBLE,        1,  rel_offset, bindingindex};
+        case .dvec2:   return { .enabled | .long,       GL_DOUBLE,        2,  rel_offset, bindingindex};
+        case .dvec3:   return { .enabled | .long,       GL_DOUBLE,        3,  rel_offset, bindingindex};
+        case .dvec4:   return { .enabled | .long,       GL_DOUBLE,        4,  rel_offset, bindingindex};
+
+        case .color:   return { .enabled | .normalized, GL_UNSIGNED_BYTE, 4,  rel_offset, bindingindex};
+        default: return {};
+    }
+}
+
+void ogl_vao_attrib(uint32 vao, attribindex, Ogl_Attrib attrib) {
+
+    ogl_vao_attrib_enable(vao, attribindex, true);
+    glVertexArrayAttribBinding(vao, attribindex, attrib.bindingindex);
+
+    int size        = attrib.size;
+    GLenum ty       = attrib._type;
+    uint rel_offset = attrib.rel_offset;
+    bool normalized = (attrib.flags & Ogl_Attrib_Flags.normalized) != 0;
+
+    switch (attrib.flags & (Ogl_Attrib_Flags.integer | .long)) {
+        case 0:        glVertexArrayAttribFormat (vao, attribindex, size, ty, normalized, rel_offset); break;
+        case .integer: glVertexArrayAttribIFormat(vao, attribindex, size, ty,             rel_offset); break;
+        case .long:    glVertexArrayAttribLFormat(vao, attribindex, size, ty,             rel_offset); break;
+        default: break;
+    }
+}
+
+void ogl_vao_attrib(uint32 vao, attribindex, bindingindex, Ogl_Attrib_Type ty, uint rel_offset) {
+    ogl_vao_attrib(vao, attribindex, attrib_from_type(ty, rel_offset, bindingindex));
+}
+
+void ogl_vao_binding(uint32 vao, bindingindex, vbo, int64 offset, int stride, uint32 divisor) {
+    glVertexArrayVertexBuffer   (vao, bindingindex, vbo, offset, stride);
+    glVertexArrayBindingDivisor (vao, bindingindex, divisor);
+}
+
+uint32 ogl_type_bytesize(GLenum _type) {
+    switch _type {
+    case GL_FLOAT:          return 4;
+    case GL_INT:            return 4;
+    case GL_UNSIGNED_INT:   return 4;
+    case GL_DOUBLE:         return 8;
+    case GL_UNSIGNED_BYTE:  return 1;
+    default: return 0;
+    }
+}
+
+uint32 attrib_bytesize(Ogl_Attrib attrib) {
+    return ogl_type_bytesize(attrib._type) * attrib.size;
+}
+
+uint32 vertex_bytesize(Ogl_Attrib_Type[] attribs) {
+    uint32 bytes = 0;
+    for 0 .. attribs.length   bytes += attrib_bytesize(attrib_from_type(attribs[it], 0, 0));
+    return bytes;
+}
+
+void ogl_vao_init_attribs(uint32 vao, bindingindex, base_attribindex, Ogl_Attrib_Type[] attribs) {
+
+    uint rel_offset = 0;
+    for 0 .. attribs.length {
+        uint32 attribindex = base_attribindex + it;
+        Ogl_Attrib_Type datatype = attribs[it];
+        Ogl_Attrib attrib = attrib_from_type(datatype, rel_offset, bindingindex);
+        ogl_vao_attrib(vao, attribindex, attrib);
+
+        rel_offset += attrib_bytesize(attrib);
+    }
+}
+
+uint32 ogl_vao_element_buffer(uint32 vao) {
+    int ebo = 0;
+    glGetVertexArrayiv(vao, GL_ELEMENT_ARRAY_BUFFER_BINDING, *ebo);
+    return ebo as uint32;
+}
+void ogl_vao_element_buffer(uint32 vao, ebo) {
+    glVertexArrayElementBuffer(vao, ebo);
+}
+
+uint32 make_vao(string label, uint32 vbo, ebo, Ogl_Attrib_Type[] attribs) {
+    Ogl_Attrib_Type[] instnc_attribs = {};
+    return make_vao(label, vbo, ebo, 0, attribs, instnc_attribs);
+}
+
+uint32 make_vao(string label, uint32 vbo, ebo, instnc_buffer, Ogl_Attrib_Type[] attribs, instnc_attribs) {
+    uint32 vao = 0;
+    glCreateVertexArrays(1, *vao);
+
+    if label.chars   ogl_label(Ogl_Object.vertex_array, vao, label);
+
+    ogl_vao_element_buffer(vao, ebo);
+
+    int vertex_stride = vertex_bytesize(attribs) as int;
+    int instnc_stride = vertex_bytesize(instnc_attribs) as int;
+
+    uint vertex_binding = 0;
+    uint instnc_binding = 1;
+
+    ogl_vao_init_attribs(vao, vertex_binding, 0, attribs);
+    ogl_vao_binding     (vao, vertex_binding, vbo, 0, vertex_stride, 0);
+
+    if instnc_buffer {
+        uint32 divisor = 1;
+        ogl_vao_init_attribs(vao, instnc_binding, attribs.length, instnc_attribs);
+        ogl_vao_binding     (vao, instnc_binding, instnc_buffer, 0, instnc_stride, divisor);
+    }
+
+    ogl_vao_introspect(vao);
+
+    return vao;
+}
+
