@@ -141,6 +141,16 @@ void ogl_buffer_delete(uint32 buffer_id) {
     glDeleteBuffers(1, *buffer_id);
 }
 
+void ogl_buffer_bind(Ogl_BufferTarget target, uint32 index, buffer_id, int64 offset, size) {
+    glBindBufferRange(target as GLenum, index, buffer_id, offset, size);
+}
+void ogl_buffer_bind(Ogl_BufferTarget target, uint32 index, buffer_id) {
+    glBindBufferBase(target as GLenum, index, buffer_id);
+}
+void ogl_buffer_bind(Ogl_BufferTarget target, uint32 buffer_id) {
+    glBindBuffer(target as GLenum, buffer_id);
+}
+
 void ogl_buffer_init(uint32 buffer_id, int64 size, void* data, Ogl_Usage usage)     glNamedBufferData(buffer_id, size, data, usage as GLenum);
 void ogl_buffer_init(uint32 buffer_id, int64 size, void* data)                      ogl_buffer_init(buffer_id, size, data, Ogl_Usage.static_draw);
 
@@ -164,10 +174,6 @@ void* ogl_buffer_map(uint32 buffer_id, Ogl_Access access) {
 void ogl_buffer_unmap(uint32 buffer_id) {
     GLboolean success = glUnmapNamedBuffer(buffer_id);
 }
-
-
-// void glBindBufferBase(GLenum target, GLuint index, GLuint buffer);
-// void glBindBufferRange(GLenum target, GLuint index, GLuint buffer, GLintptr offset, GLsizeiptr size);
 
 
 // void  glNamedBufferStorage(GLuint buffer, GLsizeiptr size, /*const*/ void* data, GLbitfield flags);
@@ -403,6 +409,8 @@ uint32 ogl_type_bytesize(GLenum _type) {
     case GL_UNSIGNED_INT:   return 4;
     case GL_DOUBLE:         return 8;
     case GL_UNSIGNED_BYTE:  return 1;
+    case GL_SHORT:          return 2;
+    case GL_UNSIGNED_SHORT: return 2;
     default: return 0;
     }
 }
@@ -417,7 +425,7 @@ uint32 vertex_bytesize(Ogl_Attrib_Type[] attribs) {
     return bytes;
 }
 
-void ogl_vao_init_attribs(uint32 vao, bindingindex, base_attribindex, Ogl_Attrib_Type[] attribs) {
+void ogl_vao_attribs(uint32 vao, bindingindex, base_attribindex, Ogl_Attrib_Type[] attribs) {
 
     uint rel_offset = 0;
     for 0 .. attribs.length {
@@ -439,17 +447,29 @@ void ogl_vao_element_buffer(uint32 vao, ebo) {
     glVertexArrayElementBuffer(vao, ebo);
 }
 
+uint32 ogl_vao_create() {
+    uint32 vao = 0;
+    glCreateVertexArrays(1, *vao);
+    return vao;
+}
+
+uint32 ogl_vao_create(string label) {
+    uint32 vao = ogl_vao_create();
+    if label.chars   ogl_label(Ogl_Object.vertex_array, vao, label);
+    return vao;
+}
+
+void ogl_vao_delete(uint32 vao) {
+    glDeleteVertexArrays(1, *vao);
+}
+
 uint32 make_vao(string label, uint32 vbo, ebo, Ogl_Attrib_Type[] attribs) {
     Ogl_Attrib_Type[] instnc_attribs = {};
     return make_vao(label, vbo, ebo, 0, attribs, instnc_attribs);
 }
 
 uint32 make_vao(string label, uint32 vbo, ebo, instnc_buffer, Ogl_Attrib_Type[] attribs, instnc_attribs) {
-    uint32 vao = 0;
-    glCreateVertexArrays(1, *vao);
-
-    if label.chars   ogl_label(Ogl_Object.vertex_array, vao, label);
-
+    uint32 vao = ogl_vao_create(label);
     ogl_vao_element_buffer(vao, ebo);
 
     int vertex_stride = vertex_bytesize(attribs) as int;
@@ -458,17 +478,54 @@ uint32 make_vao(string label, uint32 vbo, ebo, instnc_buffer, Ogl_Attrib_Type[] 
     uint vertex_binding = 0;
     uint instnc_binding = 1;
 
-    ogl_vao_init_attribs(vao, vertex_binding, 0, attribs);
+    ogl_vao_attribs(vao, vertex_binding, 0, attribs);
     ogl_vao_binding     (vao, vertex_binding, vbo, 0, vertex_stride, 0);
 
     if instnc_buffer {
         uint32 divisor = 1;
-        ogl_vao_init_attribs(vao, instnc_binding, attribs.length, instnc_attribs);
+        ogl_vao_attribs(vao, instnc_binding, attribs.length, instnc_attribs);
         ogl_vao_binding     (vao, instnc_binding, instnc_buffer, 0, instnc_stride, divisor);
     }
 
     ogl_vao_introspect(vao);
 
     return vao;
+}
+
+
+enum Ogl_Mode {
+    points                   = GL_POINTS;
+    line_strip               = GL_LINE_STRIP;
+    line_loop                = GL_LINE_LOOP;
+    lines                    = GL_LINES;
+    triangle_strip           = GL_TRIANGLE_STRIP;
+    triangle_fan             = GL_TRIANGLE_FAN;
+    triangles                = GL_TRIANGLES;
+    lines_adjacency          = GL_LINES_ADJACENCY;
+    line_strip_adjacency     = GL_LINE_STRIP_ADJACENCY;
+    triangles_adjacency      = GL_TRIANGLES_ADJACENCY;
+    triangle_strip_adjacency = GL_TRIANGLE_STRIP_ADJACENCY;
+    patches                  = GL_PATCHES;
+}
+
+enum Ogl_IndexType {
+    unsigned_byte  = GL_UNSIGNED_BYTE;
+    unsigned_short = GL_UNSIGNED_SHORT;
+    unsigned_int   = GL_UNSIGNED_INT;
+}
+
+void ogl_draw_elements(uint32 vao, Ogl_Mode mode, Ogl_IndexType elements_type, int instance_count) {
+
+    // void glDrawElementsInstancedBaseVertexBaseInstance(GLenum mode, GLsizei count, GLenum _type, void* indices, GLsizei instancecount, GLint basevertex, GLuint baseinstance);
+
+
+    GLenum gl_elements_type = elements_type as GLenum;
+    uint32 elements_stride = ogl_type_bytesize(gl_elements_type);
+    int elements_count = ogl_buffer_size(ogl_vao_element_buffer(vao)) / elements_stride;
+    void* indices = null;
+
+    glBindVertexArray(vao);
+    glDrawElementsInstanced(mode as GLenum, elements_count, gl_elements_type, indices, instance_count);
+    glBindVertexArray(0);
 }
 

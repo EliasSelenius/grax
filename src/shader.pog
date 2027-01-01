@@ -124,14 +124,12 @@ SSBO* get_ssbo(string name) {
 }
 
 void bind_ssbo_buffer(SSBO* ssbo, uint32 buffer_id) {
-    GLenum target = GL_SHADER_STORAGE_BUFFER;
-    glBindBufferBase(target, ssbo.binding_point, buffer_id);
+    ogl_buffer_bind(Ogl_BufferTarget.shader_storage, ssbo.binding_point, buffer_id);
     ssbo.buffer_id = buffer_id;
 }
 
 void bind_buffer(UBO* ubo, uint32 buffer_id) {
-    GLenum target = GL_UNIFORM_BUFFER;
-    glBindBufferBase(target, ubo.binding_point, buffer_id);
+    ogl_buffer_bind(Ogl_BufferTarget.uniform, ubo.binding_point, buffer_id);
     ubo.buffer_id = buffer_id;
 }
 
@@ -177,6 +175,9 @@ void dispatch_compute(ivec3 size) {
 }
 
 void shader_bind_buffers(Shader* shader) {
+
+    // GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS
+
     for 0 .. shader.storage_blocks.length {
         let info = shader.storage_blocks[it];
         let ssbo = get_ssbo(info.name);

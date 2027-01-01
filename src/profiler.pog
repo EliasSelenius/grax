@@ -61,20 +61,20 @@ int32 ogl_query_bits(GLenum target) {
 }
 
 
-bool ogl_query_result_available(GLuint id) {
-    GLuint params = GL_FALSE;
+bool ogl_query_result_available(uint32 id) {
+    uint32 params = GL_FALSE;
     glGetQueryObjectuiv(id, GL_QUERY_RESULT_AVAILABLE, *params);
     return params == GL_TRUE;
 }
 
-uint64 ogl_query_result_nowait(GLuint id) {
-    GLuint64 params = 0;
+uint64 ogl_query_result_nowait(uint32 id) {
+    uint64 params = 0;
     glGetQueryObjectui64v(id, GL_QUERY_RESULT_NO_WAIT, *params);
     return params;
 }
 
-uint64 ogl_query_result(GLuint id) {
-    GLuint64 params = 0;
+uint64 ogl_query_result(uint32 id) {
+    uint64 params = 0;
     glGetQueryObjectui64v(id, GL_QUERY_RESULT, *params);
     return params;
 }
